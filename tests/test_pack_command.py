@@ -192,6 +192,25 @@ def test_doctor_reports_api_mismatch(home, tmp_path, capsys):
     assert any("api" in problem for problem in data["problems"])
 
 
+def test_doctor_ignores_empty_template_sections(home):
+    (home / "automate.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "docker": {"environments": {}},
+                "desktop": {"workspaces": {}},
+                "rag": {"sources": {}},
+                "watcher": {"sources": {}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    ok, data = handlers.doctor(None, {})
+
+    assert ok is True, data["problems"]
+
+
 def test_doctor_is_clean_for_a_valid_pack(home, tmp_path):
     archive = build_archive(tmp_path)
     assert handlers.install(None, {"ref": str(archive)})[0] is True

@@ -454,9 +454,16 @@ def doctor(pack, parsed):
         for entry in entries
         if entry.meta and entry.meta.config_section
     }
+    def has_data(value) -> bool:
+        if isinstance(value, dict):
+            return any(has_data(item) for item in value.values())
+        if isinstance(value, (list, tuple, set)):
+            return bool(value)
+        return bool(value)
+
     for section in ("docker", "desktop", "mapper", "rag", "watcher"):
         value = config.get(section)
-        if value and section not in known:
+        if has_data(value) and section not in known:
             problems.append(
                 f"seção '{section}' no config sem pack instalado (órfã)"
             )
