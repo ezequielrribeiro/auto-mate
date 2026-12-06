@@ -442,32 +442,6 @@ def doctor(pack, parsed):
                         f"/dev deps --name {entry.command} --force"
                     )
 
-    try:
-        from automate.packs.config import load_config
-
-        config = load_config()
-    except Exception:  # noqa: BLE001 - config é opcional
-        config = {}
-
-    known = {
-        entry.meta.config_section
-        for entry in entries
-        if entry.meta and entry.meta.config_section
-    }
-    def has_data(value) -> bool:
-        if isinstance(value, dict):
-            return any(has_data(item) for item in value.values())
-        if isinstance(value, (list, tuple, set)):
-            return bool(value)
-        return bool(value)
-
-    for section in ("docker", "desktop", "mapper", "rag", "watcher"):
-        value = config.get(section)
-        if has_data(value) and section not in known:
-            problems.append(
-                f"seção '{section}' no config sem pack instalado (órfã)"
-            )
-
     if parsed.get("rebuild"):
         _rebuild_index(entries)
         print("índice reconstruído")
