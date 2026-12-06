@@ -11,7 +11,7 @@ Um pack é uma distribuição independente:
 meu-pack/
 ├── automate-pack.json
 ├── pyproject.toml
-├── requirements.txt          # opcional (runtime="venv")
+├── requirements.txt          # opcional (runtime="uv")
 ├── skills/
 │   └── automate-meu-pack/
 │       └── SKILL.md          # skill adicional do pack
@@ -25,7 +25,7 @@ meu-pack/
 
 O manifesto declara `command`, `entry`, `api` (`>=3,<4`), `version`,
 `description`, `skills` (nomes em `skills/`) e, se necessário,
-`runtime: "venv"` + `requirements`. O handler sempre devolve
+`runtime: "uv"` + `requirements`. O handler sempre devolve
 `(sucesso, dados | None)`; nunca `None`.
 
 ## Fluxo na distribuição
@@ -64,6 +64,6 @@ O manifesto declara `command`, `entry`, `api` (`>=3,<4`), `version`,
 - Não escreva no pacote instalado, em `knowledge/` ou em `state/` sem pedido.
 - Não instale/remova packs sem aprovação.
 - Atualize a versão em `pyproject.toml` **e** `automate-pack.json`.
-- `.matepack` não resolve dependências: declare `runtime: "venv"` e use
+- `.matepack` não resolve dependências: declare `runtime: "uv"` e use
   `pack_python("<nome>")`.
 - Teste em um diretório temporário antes de publicar.
