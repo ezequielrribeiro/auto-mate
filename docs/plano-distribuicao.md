@@ -107,13 +107,13 @@ Estado em disco (fora do repo):
 
 | Canal | Artefato | Quando usar |
 |---|---|---|
-| Fonte | clone + `automate.cmd` | desenvolvimento (hoje) |
+| Fonte | clone + `auto-mate.cmd` | desenvolvimento (hoje) |
 | pip/pipx | `automate-<ver>-py3-none-any.whl` | usuário com Python 3.10+ |
 | Executável | `Auto-Mate.exe` (stub launcher) + runtime venv | usuário sem Python “sabido” (ver D3) |
 | Packs | `automate_pack_<nome>-<ver>-py3-none-any.whl` e `.matepack` (zip offline) | instalação/remoção por `/pack` |
 
 Todos convergem para o mesmo `state_dir` e a mesma descoberta — o pack instalado por
-`pip install` e por `automate pack install arquivo.matepack` é o mesmo objeto.
+`pip install` e por `auto-mate /pack install arquivo.matepack` é o mesmo objeto.
 
 ---
 
@@ -208,7 +208,7 @@ Regras de empacotamento:
 Cada entrada traz origem (`builtin|entrypoint|store|path`) para `/pack list` e para
 mensagem de erro em duplicidade. `check_duplicates` continua falhando, agora citando
 as duas origens. O registro `state/packs/index.json` é **cache** (nome → dist, versão,
-entry point, hash) reconstruível por `automate pack doctor --rebuild`.
+entry point, hash) reconstruível por `auto-mate /pack doctor --rebuild`.
 
 Impacto em quem já consome `discover()`: `core/mcp/catalog.py` e
 `mapper_core/packs.py` passam a chamar `automate.plugins.discover_packs()`.
@@ -299,7 +299,7 @@ Detalhes que evitam dor de cabeça:
 
 Launcher:
 
-- `automate.cmd` + `automate.ps1` (raiz e `bin/`): localiza `py`/`python`,
+- `auto-mate.cmd` + `automate.ps1` (raiz e `bin/`): localiza `py`/`python`,
   executa `python -m automate` e deixa o módulo decidir sobre o venv.
 - console script `mate = automate.cli.run:main` no `pyproject.toml` (pip/pipx).
 - `Auto-Mate.exe`: **stub** `--onefile` (~5 MB) que só executa o launcher — não
@@ -329,7 +329,7 @@ Cada fase termina com `pytest tests -q` verde e um critério de saída verificá
 - `core/mcp/runner.py` deixa de calcular `ROOT`/`.venv`/`automate.py` por
   `__file__`: usa `paths` + `sys.executable`/`AUTOMATE_PYTHON`.
 - `entry_points` de CLI: `automate` = `automate.cli.run:main`.
-- **Saída:** `python -m automate --help` a partir de outra pasta, sem cwd no repo;
+- **Saída:** `python -m auto-mate --help` a partir de outra pasta, sem cwd no repo;
   config lida do `state_dir`.
 
 ### W2 — Descoberta por pacote + `/pack`
@@ -395,7 +395,7 @@ repo; `tests/mapper` verde; nenhum caminho do repo na config gerada.
 ### W6 — Bootstrap e executável
 
 - `automate/bootstrap/` (§4.6): lock, marker, venv atômico, re-exec, offline.
-- `automate.cmd|ps1`, console script, `Auto-Mate.exe` stub.
+- `auto-mate.cmd|ps1`, console script, `Auto-Mate.exe` stub.
 - `auto-mate doctor` (núcleo): python, venv, marker, config, packs, portas, escrita
   no `state_dir`.
 - `/pack install` reportando progresso sem travar a TUI.
@@ -430,7 +430,7 @@ repo; `tests/mapper` verde; nenhum caminho do repo na config gerada.
 | `commands/complements/mapper/fixture/` | `packs/mapper/.../resources/fixture/` |
 | `requirements-mapper.txt` etc. | `[project.optional-dependencies]` por pacote |
 | `automate.json` | `automate.example.json` + `state_dir/automate.json` |
-| `run.cmd`, `run.ps1`, `api.ps1` | `automate.cmd`, `bin/automate.ps1` (aliases) |
+| `run.cmd`, `run.ps1`, `api.ps1` | `auto-mate.cmd`, `bin/automate.ps1` (aliases) |
 
 ---
 

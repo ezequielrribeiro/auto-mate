@@ -333,7 +333,7 @@ auto-mate --version
 Ou, a partir do zip da release:
 
 ```powershell
-Expand-Archive .\automate-<versao>.zip -DestinationPath .\Auto-Mate
+Expand-Archive .\auto-mate-<versao>.zip -DestinationPath .\Auto-Mate
 cd .\Auto-Mate
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
@@ -366,7 +366,7 @@ Observações:
 - O `install.ps1` é idempotente: se já houver instalação, detecta a versão e
   delega para `auto-mate update` (ou `-Update`) em vez de reinstalar do zero.
 - Se o PATH não puder ser alterado, o instalador cria um shim em
-  `%LOCALAPPDATA%\automate\bin\automate.cmd` e informa o caminho.
+  `%LOCALAPPDATA%\automate\bin\auto-mate.cmd` e informa o caminho.
 - `install.sh` pode existir para CI/desenvolvimento em Linux/macOS, mas o alvo
   desta versão é Windows.
 - **A versão portable (zip + `.venv` + `Auto-Mate.exe` stub) sai da
@@ -533,7 +533,7 @@ não mantido em paralelo. O uv passa a ser o único gerenciador de ambiente:
   O `install.ps1` de 657 linhas do mapper pode ser reduzido a um wrapper fino.
 - **`scripts/setup_portable.ps1` / `requirements-portable.txt`**: substituir por
   `install.ps1` + `pyproject.toml`/`uv.lock`.
-- **Launcher `automate.cmd`/`automate.ps1`**: manter apenas como shim de
+- **Launcher `auto-mate.cmd`/`automate.ps1`**: manter apenas como shim de
   desenvolvimento apontando para `uv run`; o usuário final usa o binário do
   `uv tool`.
 - **Configuração**: `UV_CACHE_DIR=<state>/runtime/uv-cache` e

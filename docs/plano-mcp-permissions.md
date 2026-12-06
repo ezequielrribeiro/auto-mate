@@ -54,8 +54,8 @@ mcp.allow_write       on    (automate.local.json)
 mcp.allow_destructive off   (padrão)
 env AUTOMATE_ALLOW_WRITE  não definido
 env AUTOMATE_ALLOW_DESTRUCTIVE  não definido
-config efetiva: C:\Users\...\automate.json
-overlay:        C:\Users\...\automate.local.json
+config efetiva: C:\Users\...\auto-mate.json
+overlay:        C:\Users\...\auto-mate.local.json
 ```
 
 Com `--json`, devolve `{write, destructive, sources, config, overlay, env}`.
