@@ -1,0 +1,11 @@
+{
+  "id": "auto-mate",
+  "title": "Auto-Mate",
+  "welcome": "digite /help para começar",
+  "art": "      ╭─────╮\n      │ ◕ ◕ │\n      │  ▄  │╲\n      ╰──┬──╯ ╲\n         │     ╲\n █▀█ █░█ ▀█▀ █▀█   █▀▄▀█ █▀█ ▀█▀ █▀▀\n █▀█ █▄█ ░█░ █▄█   █░▀░█ █▀█ ░█░ ██▄",
+  "compact_art": "      ╭─────╮\n      │ ◕ ◕ │\n      │  ▄  │\n      ╰──┬──╯\n         │",
+  "art_style": "bold green",
+  "title_style": "bold",
+  "welcome_style": "dim",
+  "compact_breakpoint": 60
+}

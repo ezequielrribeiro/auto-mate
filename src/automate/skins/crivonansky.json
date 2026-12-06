@@ -1,0 +1,11 @@
+{
+  "id": "crivonansky",
+  "title": "Crivonansky",
+  "welcome": "digite /help para começar",
+  "art": "      ●\n   🚬╱┃╲┏━╸╻  ╻   ┏━╸┏━┓╻╻ ╻┏━┓┏┓╻┏━┓┏┓╻┏━┓╻┏ ╻ ╻\n      ┻ ┃  ┃  ┃   ┃  ┣┳┛┃┃┏┛┃ ┃┃┗┫┣━┫┃┗┫┗━┓┣┻┓┗┳┛\n     ╱ ╲┗━╸┗━╸╹   ┗━╸╹┗╸╹┗┛ ┗━┛╹ ╹╹ ╹╹ ╹┗━┛╹ ╹ ╹",
+  "compact_art": "      ●\n   🚬╱┃╲\n      ┻\n     ╱ ╲",
+  "art_style": "bold cyan",
+  "title_style": "bold",
+  "welcome_style": "dim",
+  "compact_breakpoint": 60
+}

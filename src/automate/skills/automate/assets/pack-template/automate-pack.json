@@ -1,0 +1,12 @@
+{
+  "command": "__NAME__",
+  "package": "__PKG__",
+  "entry": "__PKG__.pack:PACK",
+  "api": ">=3,<4",
+  "version": "0.1.0",
+  "description": "Descreva o que este pack faz",
+  "runtime": "",
+  "requirements": "requirements.txt",
+  "skills": ["automate-__NAME__"],
+  "source_root": "src"
+}

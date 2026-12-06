@@ -1,0 +1,28 @@
+__pycache__/
+*.pyc
+*.pyo
+*.exe
+.env
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# Dados locais / temporarios (nao versionar)
+tasks.json
+temptest.txt
+
+# Tarefas e scripts do ambiente local (nao versionar)
+runfile.local.py
+scripts/local/
+
+# Cache e estado local do task runner
+.automate/
+.automate-run.json
+
+# Exportacoes da TUI (Ctrl+S)
+automate-output-*.txt
+
+# Config local (nao versionar)
+automate.local.json

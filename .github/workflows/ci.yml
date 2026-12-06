@@ -1,0 +1,50 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "latest"
+
+      - name: Provisionar Python
+        run: uv python install ${{ matrix.python-version }}
+
+      - name: Instalar dependências
+        run: uv sync --extra dev --python ${{ matrix.python-version }}
+
+      - name: Testes
+        run: uv run --python ${{ matrix.python-version }} python -m pytest tests -q
+
+      - name: Orçamento de contexto
+        run: uv run --python ${{ matrix.python-version }} python scripts/measure_context.py --check
+
+      - name: Build (sdist + wheel)
+        run: uv run --python ${{ matrix.python-version }} python -m build
+
+      - name: Smoke do wheel instalado
+        shell: pwsh
+        run: |
+          uv venv --python ${{ matrix.python-version }} .smoke
+          $wheel = Get-ChildItem dist\*.whl | Select-Object -First 1 -ExpandProperty FullName
+          uv pip install --python .smoke\Scripts\python.exe $wheel
+          .smoke\Scripts\auto-mate.exe /help
+          .smoke\Scripts\mate.exe /help
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-py${{ matrix.python-version }}
+          path: dist/*
+          if-no-files-found: error

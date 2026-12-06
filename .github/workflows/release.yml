@@ -1,0 +1,40 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "latest"
+
+      - name: Provisionar Python
+        run: uv python install 3.12
+
+      - name: Instalar dependências
+        run: uv sync --extra dev --python 3.12
+
+      - name: Testes
+        run: uv run --python 3.12 python -m pytest tests -q
+
+      - name: Montar artefatos
+        run: uv run --python 3.12 python scripts/release.py --clean
+
+      - name: Publicar release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $files = (Get-ChildItem dist -File).FullName
+          gh release create $tag $files --title $tag --generate-notes

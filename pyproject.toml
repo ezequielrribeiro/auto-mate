@@ -1,0 +1,71 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "automate"
+description = "Auto-Mate: CLI extensível com TUI, packs de domínio, task runner e API REST"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dynamic = ["version"]
+dependencies = [
+  "textual==8.2.7",
+  "rich==15.0.0",
+  "platformdirs==4.10.0",
+  "watchdog==6.0.0",
+  "fastapi==0.116.1",
+  "uvicorn==0.35.0",
+  "pydantic==2.13.5",
+]
+
+[project.optional-dependencies]
+# Só o ambiente de desenvolvimento/testes do núcleo. As dependências dos packs
+# ficam no repositório auto-mate-packs e são instaladas por /pack install.
+dev = [
+  "pytest>=8.0",
+  "build>=1.2",
+]
+[project.scripts]
+auto-mate = "automate.cli.run:main"
+mate = "automate.cli.run:main"
+automate-mcp = "automate.mcp.server:main"
+
+[tool.setuptools]
+# Em pyproject.toml o default de include-package-data é ``true``; desligamos
+# para que o wheel só leve o que estiver explícito em ``package-data`` (e para
+# silenciar o aviso de "package would be ignored" em ``fixture/``).
+include-package-data = false
+package-dir = {"" = "src"}
+# mcp_server.py/api_server.py ficam só como shims de dev (não vão para o wheel).
+
+[tool.setuptools.packages.find]
+namespaces = false
+where = ["src"]
+include = ["automate*"]
+# Guarda-corpo: venv do mapper (179 MB) e código vendorizado não podem entrar
+# no wheel. ``namespaces = false`` já os exclui (não têm __init__.py), mas a
+# lista explícita protege contra regressão.
+exclude = ["*vendor*", "*.venv*", "*tests*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "automate.version.__version__" }
+
+[tool.setuptools.package-data]
+automate = [
+  "automate.example.json",
+  "skins/*.json",
+  "skills/*/SKILL.md",
+  "skills/*/references/*.md",
+  "skills/*/scripts/*.py",
+  "skills/*/assets/*",
+  "skills/*/assets/*/*",
+  "skills/*/assets/*/*/*",
+  "skills/*/assets/*/*/*/*",
+  "skills/*/assets/*/*/*/*/*",
+]
+
+[tool.pytest.ini_options]
+# Dev/testes: o pacote vive em src/ e não é instalado no venv do projeto.
+pythonpath = ["src"]
