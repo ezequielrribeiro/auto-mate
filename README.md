@@ -73,6 +73,9 @@ auto-mate --skin-dir .\skins --skin minha-skin
 - `crivonansky` — skin de homenagem, com título **Crivonansky** e a arte antiga
 - Skins do usuário: `<state_dir>/skins` ou `AUTOMATE_SKINS`
 
+Sem `--skin`, a precedência é `AUTOMATE_SKIN` → `ui.skin` do `automate.json`
+(ou do overlay `automate.local.json`) → `auto-mate`.
+
 Formato:
 
 ```json

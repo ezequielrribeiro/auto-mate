@@ -53,6 +53,9 @@ auto-mate --skin crivonansky
 auto-mate --skin-dir .\skins --skin minha-skin
 ```
 
+Sem `--skin`, a precedência é `AUTOMATE_SKIN` → `ui.skin` do `automate.json`
+(ou do overlay `automate.local.json`) → `auto-mate`.
+
 ## Packs
 
 ```text

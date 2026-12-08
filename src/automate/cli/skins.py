@@ -100,13 +100,24 @@ def _load_file(path: Path, *, name: str = "") -> Skin:
     )
 
 
+def _config_skin() -> str | None:
+    """Skin padrão do usuário (``ui.skin`` do ``automate.json``)."""
+    from automate.packs.config import load_config
+
+    ui = load_config().get("ui")
+    value = ui.get("skin") if isinstance(ui, dict) else None
+    return value if isinstance(value, str) and value.strip() else None
+
+
 def load_skin(
     name: str | None = None,
     *,
     extra_dirs: list[str] | tuple[str, ...] | None = None,
 ) -> Skin:
     """Carrega a skin pedida; diretórios do usuário vencem as embutidas."""
-    selected = (name or os.environ.get(ENV_SKIN) or DEFAULT_SKIN).strip()
+    selected = (
+        name or os.environ.get(ENV_SKIN) or _config_skin() or DEFAULT_SKIN
+    ).strip()
     if not selected:
         selected = DEFAULT_SKIN
 

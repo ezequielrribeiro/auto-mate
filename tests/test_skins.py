@@ -43,6 +43,63 @@ def test_default_skin_is_auto_mate():
     assert "╭─────╮" in skin.art
 
 
+def test_config_skin_is_used(tmp_path, monkeypatch):
+    config = tmp_path / "automate.json"
+    config.write_text(json.dumps({"ui": {"skin": "crivonansky"}}), encoding="utf-8")
+    monkeypatch.setenv("AUTOMATE_CONFIG", str(config))
+    monkeypatch.delenv("AUTOMATE_SKIN", raising=False)
+
+    skin = load_skin()
+    assert skin.id == "crivonansky"
+    assert skin.title == "Crivonansky"
+
+
+def test_local_config_skin_overrides_base(tmp_path, monkeypatch):
+    config = tmp_path / "automate.json"
+    config.write_text(json.dumps({"ui": {"skin": "auto-mate"}}), encoding="utf-8")
+    (tmp_path / "automate.local.json").write_text(
+        json.dumps({"ui": {"skin": "crivonansky"}}), encoding="utf-8"
+    )
+    monkeypatch.setenv("AUTOMATE_CONFIG", str(config))
+    monkeypatch.delenv("AUTOMATE_SKIN", raising=False)
+
+    assert load_skin().id == "crivonansky"
+
+
+def test_local_config_skin_is_used_without_base_file(tmp_path, monkeypatch):
+    config = tmp_path / "automate.json"
+    (tmp_path / "automate.local.json").write_text(
+        json.dumps({"ui": {"skin": "crivonansky"}}), encoding="utf-8"
+    )
+    monkeypatch.setenv("AUTOMATE_CONFIG", str(config))
+    monkeypatch.delenv("AUTOMATE_SKIN", raising=False)
+
+    assert load_skin().id == "crivonansky"
+
+
+def test_config_skin_loses_to_flag_and_env(tmp_path, monkeypatch):
+    config = tmp_path / "automate.json"
+    config.write_text(json.dumps({"ui": {"skin": "crivonansky"}}), encoding="utf-8")
+    monkeypatch.setenv("AUTOMATE_CONFIG", str(config))
+
+    monkeypatch.delenv("AUTOMATE_SKIN", raising=False)
+    assert load_skin("auto-mate").id == "auto-mate"
+
+    monkeypatch.setenv("AUTOMATE_SKIN", "auto-mate")
+    assert load_skin().id == "auto-mate"
+
+
+def test_invalid_or_empty_config_skin_falls_back(tmp_path, monkeypatch):
+    config = tmp_path / "automate.json"
+    config.write_text(json.dumps({"ui": {"skin": "  "}}), encoding="utf-8")
+    monkeypatch.setenv("AUTOMATE_CONFIG", str(config))
+    monkeypatch.delenv("AUTOMATE_SKIN", raising=False)
+    assert load_skin().id == "auto-mate"
+
+    config.write_text(json.dumps({"ui": {}}), encoding="utf-8")
+    assert load_skin().id == "auto-mate"
+
+
 def test_custom_skin_dir(tmp_path):
     custom = {
         "id": "minha",
