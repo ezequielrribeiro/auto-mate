@@ -69,6 +69,18 @@ BUILTIN = {
         "read_when": ["list", "doctor"],
         "destructive_when": ["remove"],
     },
+    "/brain": {
+        "default": "write",
+        "read_when": [
+            "resume",
+            "search",
+            "note list",
+            "note show",
+            "links",
+            "verify",
+            "projects",
+        ],
+    },
     "/docker": {
         "default": "write",
         "read_when": ["env list", "logs"],

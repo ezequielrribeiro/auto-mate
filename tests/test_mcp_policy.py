@@ -44,6 +44,19 @@ def test_builtin_denied_and_destructive():
     assert classify("/db", ["tools", "--optimize", "dump.sql"], {}).intent == "write"
 
 
+def test_brain_reads_and_writes():
+    assert classify("/brain", ["resume"], {}).intent == "read"
+    assert classify("/brain", ["search", "--query", "x"], {}).intent == "read"
+    assert classify("/brain", ["note", "list"], {}).intent == "read"
+    assert classify("/brain", ["note", "show", "--id", "kn-0001"], {}).intent == "read"
+    assert classify("/brain", ["links", "--id", "kn-0001"], {}).intent == "read"
+    assert classify("/brain", ["verify"], {}).intent == "read"
+    assert classify("/brain", ["projects"], {}).intent == "read"
+    assert classify("/brain", ["checkpoint", "--summary", "x"], {}).intent == "write"
+    assert classify("/brain", ["note", "new", "--title", "x"], {}).intent == "write"
+    assert classify("/brain", ["init"], {}).intent == "write"
+
+
 def test_watcher_reads_and_writes():
     assert classify("/watcher", ["list"], {}).intent == "read"
     assert classify("/watcher", ["clip", "status"], {}).intent == "read"
