@@ -15,10 +15,12 @@ param(
     [switch]$Rollback,
     [string]$Version = "",
     [string]$From = "",
+    [string]$StatusFile = "",
     [string]$Agents = "auto",
     # MCP é opcional. O padrão integra apenas a skill + CLI.
     [string]$Mcp = "off",
     [switch]$NoSkill,
+    [switch]$NoCore,
     [switch]$NoPacks,
     [switch]$DryRun
 )
@@ -30,6 +32,7 @@ $LatestManifest = "https://github.com/$Repo/releases/latest/download/release.jso
 $LatestPacksManifest = "https://github.com/$PacksRepo/releases/latest/download/release.json"
 $StateDir = if ($env:AUTOMATE_HOME) { $env:AUTOMATE_HOME } else { Join-Path $env:LOCALAPPDATA "automate" }
 $UpdatesDir = Join-Path $StateDir "updates"
+$StatusFile = if ($StatusFile) { $StatusFile } else { Join-Path $UpdatesDir "last-status.json" }
 $PreviousDir = Join-Path $UpdatesDir "previous"
 $PythonPin = "3.12"
 
@@ -261,7 +264,9 @@ function Install-FromManifest {
     if ($Update -and $current -and $current -ne $Manifest.version) {
         Save-Previous -Manifest $Manifest -Base $Base -VersionName $current
     }
-    Install-Core -Manifest $Manifest -Base $Base -WorkDir $WorkDir
+    if (-not $NoCore) {
+        Install-Core -Manifest $Manifest -Base $Base -WorkDir $WorkDir
+    }
     Prepare-Config
     Install-Packs -Manifest $Manifest -WorkDir $WorkDir
     Integrate
@@ -299,33 +304,60 @@ function Invoke-Rollback {
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
-Write-Step "Auto-Mate installer"
-Write-Host "    state: $StateDir"
+$statusVersion = ""
+$statusExit = 0
+$statusError = ""
 
-if ($Rollback) {
-    Ensure-Uv
-    Invoke-Rollback
-    Write-Step "Rollback complete"
-    exit 0
+try {
+    Write-Step "Auto-Mate installer"
+    Write-Host "    state: $StateDir"
+
+    if ($Rollback) {
+        Ensure-Uv
+        Invoke-Rollback
+        Write-Step "Rollback complete"
+    }
+    else {
+        Ensure-Uv
+        Ensure-Python
+
+        $source = Resolve-ManifestSource
+        $manifest = Read-Manifest $source
+        $statusVersion = [string]$manifest.version
+        $base = Get-ManifestBase $source
+        if ($Version -and $Version -ne $manifest.version) {
+            throw "manifest version $($manifest.version) does not match -Version $Version"
+        }
+
+        $work = Join-Path $UpdatesDir $manifest.version
+        New-Item -ItemType Directory -Force -Path $work | Out-Null
+
+        Install-FromManifest -Manifest $manifest -Base $base -WorkDir $work
+
+        Write-Step "Done"
+        $bin = Get-ToolBin
+        Write-Host "    auto-mate: $(Join-Path $bin 'auto-mate.exe')"
+        Write-Host "    Open a new terminal if the command is not found."
+        Write-Host "    Update later with: auto-mate update"
+    }
+}
+catch {
+    $statusExit = 1
+    $statusError = $_.Exception.Message
+    Write-Host ""
+    Write-Host "ERRO: $statusError" -ForegroundColor Red
+}
+finally {
+    try {
+        [ordered]@{
+            version  = $statusVersion
+            exit     = $statusExit
+            finished = ($statusExit -eq 0)
+            error    = $statusError
+            at       = (Get-Date).ToString("o")
+        } | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $StatusFile -Encoding UTF8
+    }
+    catch { }
 }
 
-Ensure-Uv
-Ensure-Python
-
-$source = Resolve-ManifestSource
-$manifest = Read-Manifest $source
-$base = Get-ManifestBase $source
-if ($Version -and $Version -ne $manifest.version) {
-    throw "manifest version $($manifest.version) does not match -Version $Version"
-}
-
-$work = Join-Path $UpdatesDir $manifest.version
-New-Item -ItemType Directory -Force -Path $work | Out-Null
-
-Install-FromManifest -Manifest $manifest -Base $base -WorkDir $work
-
-Write-Step "Done"
-$bin = Get-ToolBin
-Write-Host "    auto-mate: $(Join-Path $bin 'auto-mate.exe')"
-Write-Host "    Open a new terminal if the command is not found."
-Write-Host "    Update later with: auto-mate update"
+if ($statusExit -ne 0) { exit $statusExit }

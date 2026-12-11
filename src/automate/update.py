@@ -18,6 +18,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -230,14 +231,18 @@ def _apply(manifest: dict, base: str, *, core: bool, packs: bool, dry_run: bool)
         print(f"atualizaria para {manifest['version']} (core={core}, packs={packs})")
         return 0
 
-    folder, wheel = _download_core(manifest, base)
+    folder = _update_folder(str(manifest["version"]))
+    wheel: Path | None = None
+    if core:
+        folder, wheel = _download_core(manifest, base)
     pack_files: list[Path] = []
     if packs:
         packs_manifest, packs_base = load_packs_manifest(manifest)
         pack_files = _download_packs(packs_manifest, packs_base, folder)
 
-    _save_previous(folder)
     if core:
+        _save_previous(folder)
+    if core and wheel is not None:
         _install_core(wheel, manifest)
     if packs:
         _install_packs(pack_files)
@@ -250,16 +255,30 @@ def _apply(manifest: dict, base: str, *, core: bool, packs: bool, dry_run: bool)
         text=True,
     )
     subprocess.run([cli, "doctor"], capture_output=True, text=True)
-    print(f"Auto-Mate atualizado para {manifest['version']} ({folder})")
+    target = "Auto-Mate" if core else "Packs"
+    print(f"{target} atualizado(s) para {manifest['version']} ({folder})")
     return 0
 
 
-def _windows_delegate(manifest: dict, base: str, *, version_arg: str | None) -> int:
-    """Baixa o instalador e delega a substituição para um processo separado."""
-    folder, _wheel = _download_core(manifest, base)
-    installer_name = str(manifest.get("installer") or "install.ps1")
-    installer = _download(installer_name, base, folder / installer_name)
-    log = paths.state_dir() / "updates" / f"update-{manifest['version']}.log"
+def _spawn_flags() -> int:
+    """Flags do processo do instalador.
+
+    ``DETACHED_PROCESS`` não serve: nesta build do Windows o filho sai com 0
+    sem executar o script (log de 0 byte). ``CREATE_NO_WINDOW`` cria o processo
+    sem janela e ele sobrevive ao exit do CLI.
+    """
+    return int(getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def _delegate_command(
+    installer: Path,
+    folder: Path,
+    *,
+    core: bool,
+    packs: bool,
+    version: str | None = None,
+) -> list[str]:
+    """Comando do ``install.ps1`` com o escopo pedido (``--core``/``--packs``)."""
     command = [
         "powershell",
         "-NoProfile",
@@ -271,17 +290,92 @@ def _windows_delegate(manifest: dict, base: str, *, version_arg: str | None) -> 
         "-From",
         str(folder),
     ]
-    if version_arg:
-        command += ["-Version", version_arg]
-    with log.open("a", encoding="utf-8") as handle:
-        subprocess.Popen(
-            command,
-            stdout=handle,
-            stderr=subprocess.STDOUT,
-            creationflags=getattr(subprocess, "DETACHED_PROCESS", 0),
-        )
-    print(f"atualização iniciada em segundo plano; log: {log}")
-    print("feche o terminal atual e abra outro ao final.")
+    if not packs:
+        command.append("-NoPacks")
+    if not core:
+        command.append("-NoCore")
+    if version:
+        command += ["-Version", str(version)]
+    return command
+
+
+def _needs_windows_delegate(
+    *, core: bool, dry_run: bool, nt: bool | None = None
+) -> bool:
+    """Só a troca do núcleo precisa de processo separado (o exe fica travado)."""
+    if nt is None:
+        nt = os.name == "nt"
+    return bool(nt and core and not dry_run)
+
+
+def _log_tail(path: Path, limit: int = 1200) -> str:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+    return text[-limit:]
+
+
+def _windows_delegate(
+    manifest: dict,
+    base: str,
+    *,
+    core: bool = True,
+    packs: bool = True,
+    version_arg: str | None = None,
+) -> int:
+    """Delega a substituição do núcleo a um processo separado e supervisiona.
+
+    O stdin vai para ``DEVNULL`` porque um handle inválido (agente/GUI) faz o
+    ``Popen`` falhar com ``WinError 50``. O filho é checado após 1,5 s: sair
+    nesse intervalo com log vazio significa que ele não executou, e o comando
+    falha em vez de anunciar sucesso.
+    """
+    folder, _wheel = _download_core(manifest, base)
+    installer_name = str(manifest.get("installer") or "install.ps1")
+    installer = _download(installer_name, base, folder / installer_name)
+    updates = paths.state_dir() / "updates"
+    updates.mkdir(parents=True, exist_ok=True)
+    version_name = str(manifest.get("version") or "latest")
+    log = updates / f"update-{version_name}.log"
+    pid_file = updates / f"update-{version_name}.pid"
+    command = _delegate_command(
+        installer, folder, core=core, packs=packs, version=version_arg
+    )
+
+    try:
+        with log.open("a", encoding="utf-8") as handle:
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=handle,
+                stderr=subprocess.STDOUT,
+                creationflags=_spawn_flags(),
+                close_fds=True,
+            )
+    except OSError as exc:
+        raise UpdateError(f"não foi possível iniciar o instalador: {exc}") from exc
+
+    pid_file.write_text(str(process.pid), encoding="utf-8")
+    print(f"instalador iniciado (PID {process.pid}); log: {log}")
+
+    deadline = time.monotonic() + 1.5
+    while time.monotonic() < deadline:
+        time.sleep(0.1)
+        code = process.poll()
+        if code is None:
+            continue
+        detail = _log_tail(log)
+        if code != 0 or not detail:
+            print(
+                f"falha: o instalador terminou com código {code} sem concluir "
+                f"({detail or 'log vazio'})"
+            )
+            return 1
+        print(detail)
+        return 0
+
+    print("a atualização continua em segundo plano; feche o terminal ao final.")
     return 0
 
 
@@ -299,7 +393,11 @@ def _rollback(dry_run: bool = False) -> int:
         raise UpdateError("wheel da versão anterior ausente")
     if os.name == "nt":
         return _windows_delegate(
-            manifest, str(previous), version_arg=str(manifest.get("version"))
+            manifest,
+            str(previous),
+            core=True,
+            packs=True,
+            version_arg=str(manifest.get("version")),
         )
     _install_core(wheel, manifest)
     _install_packs(sorted(previous.glob("*.matepack")))
@@ -339,8 +437,10 @@ def run(argv: list[str] | None = None) -> int:
             return 0 if same else 2
         core = args.core or args.all or not args.packs
         packs = args.packs or args.all or not args.core
-        if os.name == "nt" and not args.dry_run:
-            return _windows_delegate(manifest, base, version_arg=args.version)
+        if _needs_windows_delegate(core=core, dry_run=args.dry_run):
+            return _windows_delegate(
+                manifest, base, core=core, packs=packs, version_arg=args.version
+            )
         return _apply(manifest, base, core=core, packs=packs, dry_run=args.dry_run)
     except (UpdateError, uv.UvError) as exc:
         print(f"[red]{exc}[/red]")
