@@ -81,8 +81,38 @@ auto-mate update --all
 auto-mate update --rollback
 ```
 
+Cada escopo é respeitado: `--core` troca só o núcleo, `--packs` reinstala só os
+packs e `--all` faz os dois.
+
+No Windows, `--core` e `--all` rodam o instalador em um **processo separado**,
+porque o `auto-mate.exe` em uso não pode ser substituído. O comando imprime o
+PID e o caminho do log e retorna em seguida; o desfecho fica em
+`updates/last-status.json` (`version`, `exit`, `finished`, `error`). Se o
+instalador morrer antes de executar, o comando termina com código 1 e mostra o
+log, em vez de anunciar sucesso. `--packs` não substitui o executável e roda no
+próprio processo, com a saída no terminal.
+
+O instalador aceita `-NoCore` (atualiza só os packs), `-NoPacks` (só o núcleo) e
+`-From <dir>` para um bundle local.
+
 O update de packs lê o manifesto separado do repositório de packs. Use
 `AUTOMATE_PACKS_RELEASE` para apontar outra URL.
+
+Arquivos do update:
+
+| Caminho | Conteúdo |
+|---|---|
+| `updates/update-<versão>.log` | saída do instalador |
+| `updates/update-<versão>.pid` | PID do instalador em segundo plano |
+| `updates/last-status.json` | resultado do último update (`finished`, `exit`, `error`) |
+| `updates/previous/` | wheel e manifesto da versão anterior (rollback) |
+
+Se a atualização falhar, rode o instalador em primeiro plano para ver a saída:
+
+```powershell
+$work = Join-Path $env:LOCALAPPDATA 'automate\updates\<versão>'
+powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $work 'install.ps1') -Update -From $work
+```
 
 ## Onde ficam os dados
 
@@ -95,7 +125,7 @@ O update de packs lê o manifesto separado do repositório de packs. Use
 | `packs/<nome>` | packs instalados e marker `deps.json` |
 | `workspace/<pack>` | knowledge, runs, logs e graph.sqlite |
 | `skins/` | skins do usuário |
-| `updates/` | manifesto, wheel/packs baixados e versão anterior |
+| `updates/` | manifesto, wheel/packs baixados, logs, PID, status e versão anterior |
 | `agents.json` | skill instalada por agente |
 
 O pacote instalado é read-only.

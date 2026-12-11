@@ -137,6 +137,10 @@ auto-mate update --rollback
 O update de packs lê o manifesto separado do repositório `auto-mate-packs`.
 Use `AUTOMATE_PACKS_RELEASE` para apontar outra URL.
 
+No Windows, `--core` e `--all` rodam em segundo plano (o `auto-mate.exe` em uso
+não pode ser substituído) e registram PID, log e `updates/last-status.json`;
+`--packs` roda no próprio processo. Detalhes em `docs/instalacao.md`.
+
 ## Integração com agentes
 
 A integração padrão é **CLI + skill**; o MCP é opcional.
