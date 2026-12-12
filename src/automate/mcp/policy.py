@@ -121,7 +121,8 @@ BUILTIN = {
     },
     "/rag": {
         "default": "write",
-        "read_when": ["list", "search", "ask", "serve status"],
+        "read_when": ["list", "search"],
+        "destructive_when": ["reset"],
     },
     "/watcher": {
         "default": "denied",

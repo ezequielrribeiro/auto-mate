@@ -29,11 +29,9 @@ def test_builtin_reads_and_writes():
     assert classify("/mapper", ["config", "--project", "cli"], {}).intent == "read"
     assert classify("/rag", ["list"], {}).intent == "read"
     assert classify("/rag", ["search", "--query", "x"], {}).intent == "read"
-    assert classify("/rag", ["serve", "status"], {}).intent == "read"
-    assert classify("/rag", ["ask", "--question", "x"], {}).intent == "read"
-    assert classify("/rag", ["sync"], {}).intent == "write"
+    assert classify("/rag", ["ingest"], {}).intent == "write"
     assert classify("/rag", ["import", "--path", "x"], {}).intent == "write"
-    assert classify("/rag", ["serve", "start"], {}).intent == "write"
+    assert classify("/rag", ["reset", "--yes"], {}).intent == "destructive"
 
 
 def test_builtin_denied_and_destructive():
