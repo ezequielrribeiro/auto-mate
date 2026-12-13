@@ -34,7 +34,11 @@ Execute `python scripts/discover.py` e leia `cli`, `python`, `state_dir` e
 - A saída é um bloco `automate-result`; leia `details:`. `[truncado: ...]`
   pede refino com `path`, `glob`, `max_results`, `max_lines` ou `budget`.
 
-## 3. Skins da TUI
+## 3. TUI e skins
+
+Na TUI, arraste sobre a saída e use `Ctrl+C` para copiar a seleção (duplo
+clique seleciona o log inteiro). `Ctrl+F` busca, `Ctrl+S` salva o log,
+`Ctrl+X` cancela a task atual e `Ctrl+Q` sai.
 
 A TUI aceita skin por arquivo JSON:
 

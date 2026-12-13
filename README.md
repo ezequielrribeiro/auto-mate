@@ -74,6 +74,21 @@ auto-mate --skin-dir .\skins --skin minha-skin
 Sem `--skin`, a precedência é `--skin` → `AUTOMATE_SKIN` → `ui.skin` do
 `automate.json`/overlay → `auto-mate`.
 
+### Atalhos da TUI
+
+| Tecla / ação | Efeito |
+|---|---|
+| arrastar na saída | seleciona o texto do painel |
+| `Ctrl+C` | copia a seleção (do log ou do prompt) |
+| duplo clique na saída | seleciona o log inteiro |
+| `Ctrl+F` | busca no log (Enter = próxima ocorrência, Esc = fecha) |
+| `Ctrl+S` | salva o log em `automate-output-*.txt` |
+| `Ctrl+X` | cancela a task em execução |
+| `Ctrl+L` | limpa o log |
+| `F2` | volta ao fim do log e retoma o auto-scroll |
+| `F4` | liga/desliga a quebra de linha |
+| `Ctrl+Q` | sai |
+
 ## Comandos
 
 | Comando | Efeito |

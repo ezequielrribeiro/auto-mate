@@ -7,9 +7,14 @@ Atalhos:
     Ctrl+L  limpa o log
     Ctrl+F  busca no log (Enter = próxima ocorrência, Esc = fecha)
     Ctrl+S  salva o log em texto puro
+    Ctrl+C  copia a seleção do log (ou o texto selecionado no prompt)
     F2      volta ao fim do log e retoma o auto-scroll
     F4      liga/desliga a quebra de linha
+    Ctrl+X  cancela a task em execução
     Ctrl+Q  sai
+
+No painel de saída, arraste com o mouse para selecionar o texto; o duplo
+clique seleciona o log inteiro.
 """
 
 from __future__ import annotations
@@ -149,7 +154,9 @@ class MyCLIApp(App):
     HISTORY_ENV = "AUTOMATE_HISTORY"
     EXPORT_DIR_ENV = "AUTOMATE_OUTPUT_DIR"
     SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-    IDLE_STATUS = " /help • ctrl+f buscar • ctrl+s salvar • f4 quebra • ctrl+q sair"
+    IDLE_STATUS = (
+        " /help • ctrl+f busca • ctrl+c copia • ctrl+s salva • f4 quebra • ctrl+q sai"
+    )
 
     CSS = """
     Screen {
@@ -489,6 +496,18 @@ class MyCLIApp(App):
             self._flash_status(
                 "quebra de linha desativada (scroll horizontal)", style="yellow"
             )
+
+    def copy_to_clipboard(self, text: str) -> None:
+        """Copia para o clipboard e confirma quando veio do painel de saída."""
+        super().copy_to_clipboard(text)
+        output = getattr(self, "output", None)
+        if not text or output is None or output.text_selection is None:
+            return
+        if len(text) == 1:
+            message = "1 caractere copiado"
+        else:
+            message = f"{len(text)} caracteres copiados"
+        self.notify(message, timeout=2)
 
     # ------------------------------------------------------------------ entrada
     def on_input_changed(self, event: Input.Changed) -> None:

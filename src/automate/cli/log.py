@@ -8,6 +8,7 @@ O ``RichLog`` padrão renderiza e guarda as linhas **já quebradas**
 * guarda o conteúdo bruto e re-renderiza quando a largura muda (reflow);
 * destaca ocorrências de busca sem alterar o conteúdo guardado;
 * pausa o auto-scroll quando o usuário rola para cima;
+* permite selecionar o texto com o mouse (``Ctrl+C`` copia);
 * exporta o histórico como texto puro.
 """
 
@@ -17,8 +18,12 @@ import re
 from typing import Any
 
 from rich.markup import MarkupError
+from rich.segment import Segment
 from rich.text import Text
 from textual import events
+from textual.selection import Selection
+from textual.strip import Strip
+from textual.style import Style
 from textual.timer import Timer
 from textual.widgets import RichLog
 
@@ -31,6 +36,8 @@ class WrappingRichLog(RichLog):
     HIGHLIGHT_STYLE = "black on yellow"
     MAX_ENTRIES = 4000
     REFLOW_DELAY = 0.15
+    # Arrastar para selecionar não deve roubar o foco da barra de comando.
+    FOCUS_ON_CLICK = False
 
     def __init__(self, **kwargs: Any) -> None:
         kwargs.setdefault("wrap", True)
@@ -55,7 +62,12 @@ class WrappingRichLog(RichLog):
                 del self._history[:overflow]
         # ``_render`` aplica o destaque de busca e tolera markup inválido
         # (ex.: saída de log com ``[/algo]``), caindo para texto literal.
-        return super().write(self._render(content), *args, **kwargs)
+        start_line = self._start_line
+        result = super().write(self._render(content), *args, **kwargs)
+        if self._start_line != start_line and self.text_selection is not None:
+            # O corte de ``max_lines`` deslocou as linhas para cima.
+            self.screen.clear_selection()
+        return result
 
     def clear(self) -> "WrappingRichLog":
         self._history.clear()
@@ -91,6 +103,10 @@ class WrappingRichLog(RichLog):
     def _rebuild(self) -> None:
         if not getattr(self, "_size_known", False):
             return
+        # Reflow muda o mapeamento linha/coluna: uma seleção antiga copiaria
+        # o trecho errado.
+        if self.text_selection is not None:
+            self.screen.clear_selection()
         at_bottom = self.is_vertical_scroll_end
         offset_y = self.scroll_offset.y
         self._rebuilding = True
@@ -126,6 +142,48 @@ class WrappingRichLog(RichLog):
                 style=self.HIGHLIGHT_STYLE,
             )
         return text
+
+    # ------------------------------------------------------------------ seleção
+    def render_line(self, y: int) -> Strip:
+        # Publica a posição (linha/coluna) de cada célula para o compositor
+        # traduzir o clique do mouse em um offset de texto.
+        strip = super().render_line(y)
+        line_index = int(self.scroll_offset.y) + y
+        strip = strip.apply_offsets(int(self.scroll_offset.x), line_index)
+
+        selection = self.text_selection
+        if selection is None:
+            return strip
+        span = selection.get_span(line_index)
+        if span is None:
+            return strip
+
+        start, end = span
+        start = max(0, start)
+        if end < 0 or end > strip.cell_length:
+            end = strip.cell_length
+        if start >= end:
+            return strip
+
+        style = Style.from_styles(
+            self.screen.get_component_styles("screen--selection")
+        ).rich_style
+        middle = strip.crop(start, end)
+        highlighted = Strip(
+            list(Segment.apply_style(middle, post_style=style)), middle.cell_length
+        )
+        return Strip.join(
+            [
+                strip.crop(0, start),
+                highlighted,
+                strip.crop(end),
+            ]
+        )
+
+    def get_selection(self, selection: Selection) -> tuple[str, str] | None:
+        """Texto sob a seleção do mouse (consumido pelo ``Ctrl+C`` do Textual)."""
+        text = "\n".join(line.text.rstrip() for line in self.lines)
+        return selection.extract(text), "\n"
 
     # ------------------------------------------------------------------ wrap
     @property

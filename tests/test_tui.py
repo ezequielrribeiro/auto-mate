@@ -10,6 +10,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from textual.geometry import Offset
+from textual.selection import Selection
+from textual.style import Style
+
 from automate.cli.app import ConfirmScreen, MyCLIApp
 from automate.cli.log import WrappingRichLog
 from automate.cli.skins import load_skin
@@ -46,6 +50,14 @@ def make_app(tmp_path, monkeypatch, skin=None):
     monkeypatch.setenv("AUTOMATE_HISTORY", str(tmp_path / "history.json"))
     monkeypatch.setenv("AUTOMATE_OUTPUT_DIR", str(tmp_path / "out"))
     return MyCLIApp(FakeExecutor(), skin=load_skin(skin) if skin else None)
+
+
+def log_content_offset(log):
+    """Offset do canto do conteúdo do log, relativo ao widget (borda inclusa)."""
+    return (
+        log.content_region.x - log.region.x,
+        log.content_region.y - log.region.y,
+    )
 
 
 def test_output_wraps_and_reflows(tmp_path, monkeypatch):
@@ -392,6 +404,159 @@ def test_save_output_writes_plain_text(tmp_path, monkeypatch):
             content = files[0].read_text(encoding="utf-8")
             assert "> /help" in content
             assert "Comandos disponíveis" in content
+
+    asyncio.run(scenario())
+
+
+def test_drag_selects_and_ctrl_c_copies_output(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+
+    async def scenario():
+        async with app.run_test(size=(80, 24)) as pilot:
+            log = app.query_one("#output", WrappingRichLog)
+            log.clear()
+            log.write("alpha beta")
+            log.write("gama delta")
+            await pilot.pause()
+
+            ox, oy = log_content_offset(log)
+            await pilot.mouse_down(log, offset=(ox + 2, oy))
+            await pilot.mouse_up(log, offset=(ox + 3, oy + 1))
+            await pilot.pause()
+
+            assert app.screen.get_selected_text() == "pha beta\ngama"
+            # Arrastar para selecionar não rouba o foco da barra de comando.
+            assert app.focused is app.input
+
+            await pilot.press("ctrl+c")
+            await pilot.pause()
+            assert app.clipboard == "pha beta\ngama"
+            assert app.focused is app.input
+
+    asyncio.run(scenario())
+
+
+def test_select_all_copies_entire_output(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+
+    async def scenario():
+        async with app.run_test(size=(80, 24)) as pilot:
+            log = app.query_one("#output", WrappingRichLog)
+            log.clear()
+            log.write("primeira linha")
+            log.write("segunda linha")
+            await pilot.pause()
+
+            log.text_select_all()
+            await pilot.pause()
+
+            expected = "primeira linha\nsegunda linha"
+            assert app.screen.get_selected_text() == expected
+
+            await pilot.press("ctrl+c")
+            await pilot.pause()
+            assert app.clipboard == expected
+
+    asyncio.run(scenario())
+
+
+def test_double_click_selects_whole_output(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+
+    async def scenario():
+        async with app.run_test(size=(80, 24)) as pilot:
+            log = app.query_one("#output", WrappingRichLog)
+            log.clear()
+            log.write("primeira linha")
+            log.write("segunda linha")
+            await pilot.pause()
+
+            ox, oy = log_content_offset(log)
+            await pilot.double_click(log, offset=(ox, oy))
+            await pilot.pause()
+
+            assert app.screen.get_selected_text() == (
+                "primeira linha\nsegunda linha"
+            )
+            assert app.focused is app.input
+
+    asyncio.run(scenario())
+
+
+def test_get_selection_extracts_rendered_lines(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+
+    async def scenario():
+        async with app.run_test(size=(80, 24)) as pilot:
+            log = app.query_one("#output", WrappingRichLog)
+            log.clear()
+            log.write("012345")
+            log.write("abcdef")
+            await pilot.pause()
+
+            text, ending = log.get_selection(
+                Selection(Offset(1, 0), Offset(3, 1))
+            )
+            assert text == "12345\nabc"
+            assert ending == "\n"
+
+            all_text, _ = log.get_selection(Selection(None, None))
+            assert all_text == "012345\nabcdef"
+
+    asyncio.run(scenario())
+
+
+def test_selection_publishes_offsets_and_highlights(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+
+    async def scenario():
+        async with app.run_test(size=(80, 24)) as pilot:
+            log = app.query_one("#output", WrappingRichLog)
+            log.clear()
+            log.write("alpha beta")
+            await pilot.pause()
+
+            plain = log.render_line(0)
+            assert next(iter(plain)).style.meta["offset"] == (0, 0)
+
+            ox, oy = log_content_offset(log)
+            await pilot.mouse_down(log, offset=(ox + 2, oy))
+            await pilot.mouse_up(log, offset=(ox + 5, oy))
+            await pilot.pause()
+
+            style = Style.from_styles(
+                app.screen.get_component_styles("screen--selection")
+            ).rich_style
+            selected = log.render_line(0)
+            assert any(
+                segment.style is not None
+                and segment.style.bgcolor == style.bgcolor
+                for segment in selected
+            )
+            # O destaque não apaga os offsets usados pela seleção.
+            assert next(iter(selected)).style.meta["offset"] == (0, 0)
+
+    asyncio.run(scenario())
+
+
+def test_reflow_clears_stale_selection(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+
+    async def scenario():
+        async with app.run_test(size=(50, 24)) as pilot:
+            log = app.query_one("#output", WrappingRichLog)
+            log.clear()
+            log.write("x" * 120)
+            await pilot.pause()
+
+            log.text_select_all()
+            await pilot.pause()
+            assert app.screen.get_selected_text()
+
+            await pilot.resize_terminal(100, 24)
+            await pilot.pause(0.4)
+            assert app.screen.get_selected_text() is None
+            assert app.screen.selections == {}
 
     asyncio.run(scenario())
 
