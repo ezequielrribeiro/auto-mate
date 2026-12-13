@@ -59,9 +59,9 @@ Escritas:
 ```text
 <cli> /dev run list
 <cli> /dev run --task <nome>
-<cli> /dev plugin --name <nome> [--root <dir>] [--deps]
+<cli> /dev new --name <nome> [--root <dir>] [--deps]
 <cli> /dev pack --name <dir>
-<cli> /dev deps --name <dir> [--force]
+<cli> /dev deps --name <dir> [--force]   # pack em desenvolvimento fora do store
 ```
 
 ## Docker, RAG, watcher e outros

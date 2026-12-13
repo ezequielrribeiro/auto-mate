@@ -73,7 +73,7 @@ def _requirement_name(line: str) -> str:
 def test_skill_esta_no_pacote():
     base = ROOT / "src" / "automate" / "skills" / "automate"
     assert (base / "SKILL.md").is_file()
-    assert (base / "references" / "plugin-development.md").is_file()
+    assert (base / "references" / "pack-development.md").is_file()
     assert (base / "scripts" / "discover.py").is_file()
     assert (base / "assets" / "pack-template" / "automate-pack.json").is_file()
 

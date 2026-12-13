@@ -36,10 +36,7 @@ def test_builtin_reads_and_writes():
 
 def test_builtin_denied_and_destructive():
     assert classify("/desktop", [], {}).intent == "denied"
-    assert classify("/llm", ["send"], {}).intent == "denied"
-    assert classify("/web", ["capture"], {}).intent == "denied"
-    assert classify("/db", ["tools", "--install", "dump.sql"], {}).intent == "destructive"
-    assert classify("/db", ["tools", "--optimize", "dump.sql"], {}).intent == "write"
+    assert classify("/pack", ["remove", "--name", "x"], {}).intent == "destructive"
 
 
 def test_brain_reads_and_writes():
@@ -136,5 +133,5 @@ def test_settings_caps_timeout():
 
 def test_deny_reason_uses_patterns():
     config = _cfg(deny_patterns=[r"git\s+push"])
-    assert deny_reason("dev git --command 'git push origin main'", config)
+    assert deny_reason('/docker exec --container app --command "git push origin main"', config)
     assert deny_reason("/docker env list", config) is None

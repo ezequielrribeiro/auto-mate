@@ -124,9 +124,7 @@ def test_execute_destructive_requires_allow_destructive(monkeypatch):
     monkeypatch.setattr(mcp_server, "_config", lambda: _config(allow_write=True))
     monkeypatch.setattr(mcp_server.runner, "invoke", lambda *a, **k: ("ok", False))
 
-    text, is_error = mcp_server.tool_execute(
-        {"command": "/db tools --install dump.sql"}
-    )
+    text, is_error = mcp_server.tool_execute({"command": "/pack remove --name x"})
 
     assert is_error is True
     assert "destrutivo" in text

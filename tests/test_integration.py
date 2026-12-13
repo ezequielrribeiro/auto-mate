@@ -43,7 +43,7 @@ def test_install_and_remove_skill(tmp_path, monkeypatch):
     dest = home / ".config" / "opencode" / "skills" / "automate"
     assert result["action"] == "install"
     assert (dest / "SKILL.md").is_file()
-    assert (dest / "references" / "plugin-development.md").is_file()
+    assert (dest / "references" / "pack-development.md").is_file()
 
     again = install_skill(agent, scope="user")
     assert again["action"] == "skip"
@@ -126,7 +126,7 @@ def test_install_skill_attaches_pack_skills(tmp_path, monkeypatch):
     assert not (dest / "automate-demo").exists()
 
 
-def test_skill_source_has_plugin_reference():
+def test_skill_source_has_pack_reference():
     source = skill_source()
     assert (source / "SKILL.md").is_file()
-    assert (source / "references" / "plugin-development.md").is_file()
+    assert (source / "references" / "pack-development.md").is_file()

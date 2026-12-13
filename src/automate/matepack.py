@@ -80,7 +80,7 @@ def build(source_dir: str | Path, out_path: str | Path | None = None) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="automate-matepack")
-    parser.add_argument("source", help="diretório do pack (ex.: packs/llm)")
+    parser.add_argument("source", help="diretório do pack (ex.: packs/dev)")
     parser.add_argument("-o", "--out", default=None, help="arquivo .matepack")
     args = parser.parse_args(argv)
 

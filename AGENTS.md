@@ -4,8 +4,8 @@
 
 - **`auto-mate`** (este): núcleo da CLI — TUI, task runner, MCP, infraestrutura de
   packs, skins, empacotador `.matepack`, instalador e skill principal.
-- **`auto-mate-packs`**: packs oficiais (`db`, `desktop`, `dev`, `docker`, `llm`,
-  `mapper`, `rag`, `watcher`, `web`) e os testes deles.
+- **`auto-mate-packs`**: packs oficiais (brain, desktop, dev, docker, mapper, rag,
+  watcher) e os testes deles.
 
 Clone os dois lado a lado para desenvolver packs. O repo de packs usa
 `automate` como dependência editable do repositório irmão.
@@ -83,8 +83,9 @@ uv run python scripts/release.py --clean   # wheel/sdist + install.ps1 + release
   `uv pip install --python <sys.executable> -r requirements.txt`. Não há venv por
   pack; `pack_python()` retorna o interpretador do CLI.
 - Instalação por pip (`entrypoint`) já resolve dependências; `runtime=uv` é para
-  packs instalados por `.matepack`/diretório. No repo de packs, use
-  `/dev deps --name <pack>`.
+  packs instalados por `.matepack`/diretório. `/pack install` e `/pack update`
+  cobrem o fluxo instalado; `/dev deps --name <pack>` serve só ao pack descoberto
+  por diretório (fora do store, por exemplo via `AUTOMATE_PACKS`).
 - Packs oficiais não ficam neste repositório. O `release.json` do núcleo aponta
   para `packs_release` (manifesto do repo de packs).
 

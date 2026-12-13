@@ -60,7 +60,7 @@ Carregue só quando precisar:
 
 - `references/commands.md` — catálogo e receitas.
 - `references/policy.md` — intents, config e permissões.
-- `references/plugin-development.md` — criar/instalar/distribuir packs.
+- `references/pack-development.md` — criar/instalar/distribuir packs.
 - `references/troubleshooting.md` — runtime, MCP e erros comuns.
 
 ## 6. Execução

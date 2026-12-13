@@ -37,7 +37,7 @@ O manifesto declara `command`, `entry`, `api` (`>=3,<4`), `version`,
 4. Trabalhe fora do pacote instalado, por exemplo `~/automate-packs`.
 5. Scaffold:
    ```text
-   <cli> /dev plugin --name meu-pack --root ~/automate-packs
+   <cli> /dev new --name meu-pack --root ~/automate-packs
    ```
    ou copie `assets/pack-template` e substitua `__NAME__`/`__PKG__`. O scaffold
    também cria `skills/automate-meu-pack/SKILL.md`.
@@ -65,5 +65,8 @@ O manifesto declara `command`, `entry`, `api` (`>=3,<4`), `version`,
 - Não instale/remova packs sem aprovação.
 - Atualize a versão em `pyproject.toml` **e** `automate-pack.json`.
 - `.matepack` não resolve dependências: declare `runtime: "uv"` e use
-  `pack_python("<nome>")`.
+  `pack_python("<nome>")`. Use `/dev deps` apenas para um pack em
+  desenvolvimento fora do store (pasta com `automate-pack.json`, por exemplo via
+  `AUTOMATE_PACKS`); no fluxo normal, `/pack install` instala o
+  `requirements.txt`.
 - Teste em um diretório temporário antes de publicar.

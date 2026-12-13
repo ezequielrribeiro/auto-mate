@@ -85,12 +85,6 @@ BUILTIN = {
         "default": "write",
         "read_when": ["env list", "logs"],
     },
-    "/db": {"default": "write", "destructive_when": ["--install"]},
-    "/web": {
-        "default": "read",
-        "denied_when": ["capture"],
-        "reason": f"sessão de navegador interativa; {_RELEASE_HINT}",
-    },
     "/dev": {
         "default": "write",
         "read_when": ["run list", "--tasks"],
@@ -101,10 +95,6 @@ BUILTIN = {
         "default": "denied",
         "read_when": ["metrics"],
         "reason": f"abre janelas na área de trabalho; {_RELEASE_HINT}",
-    },
-    "/llm": {
-        "default": "denied",
-        "reason": f"envia o conteúdo a outro LLM; {_RELEASE_HINT}",
     },
     "/mapper": {
         "default": "write",
