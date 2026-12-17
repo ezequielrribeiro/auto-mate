@@ -4,8 +4,8 @@
 
 - **`auto-mate`** (este): núcleo da CLI — TUI, task runner, MCP, infraestrutura de
   packs, skins, empacotador `.matepack`, instalador e skill principal.
-- **`auto-mate-packs`**: packs oficiais (brain, desktop, dev, docker, mapper, rag,
-  watcher) e os testes deles.
+- **`auto-mate-packs`**: packs oficiais (brain, desktop, dev, docker, mapper,
+  playwright, rag, watcher) e os testes deles.
 
 Clone os dois lado a lado para desenvolver packs. O repo de packs usa
 `automate` como dependência editable do repositório irmão.

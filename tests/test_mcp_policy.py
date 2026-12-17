@@ -34,6 +34,25 @@ def test_builtin_reads_and_writes():
     assert classify("/rag", ["reset", "--yes"], {}).intent == "destructive"
 
 
+def test_playwright_reads_writes_and_destructive():
+    assert classify("/playwright", ["list"], {}).intent == "read"
+    assert classify("/playwright", ["snapshot", "--depth=4"], {}).intent == "read"
+    assert classify("/playwright", ["find", "login"], {}).intent == "read"
+    assert classify("/playwright", ["console"], {}).intent == "read"
+    assert classify("/playwright", ["doctor"], {}).intent == "read"
+    assert classify("/playwright", ["version"], {}).intent == "read"
+    assert classify("/playwright", ["commands"], {}).intent == "read"
+    assert classify("/playwright", ["help-command", "click"], {}).intent == "read"
+    assert classify("/playwright", ["open", "https://example.com"], {}).intent == "write"
+    assert classify("/playwright", ["click", "e5"], {}).intent == "write"
+    assert classify("/playwright", ["run", "goto", "https://example.com"], {}).intent == "write"
+    assert classify("/playwright", ["delete-data"], {}).intent == "destructive"
+    assert classify("/playwright", ["close-all"], {}).intent == "destructive"
+    assert classify("/playwright", ["kill-all"], {}).intent == "destructive"
+    assert classify("/playwright", ["install"], {}).intent == "destructive"
+    assert classify("/playwright", ["install-browser", "chromium"], {}).intent == "destructive"
+
+
 def test_builtin_denied_and_destructive():
     assert classify("/desktop", [], {}).intent == "denied"
     assert classify("/pack", ["remove", "--name", "x"], {}).intent == "destructive"
