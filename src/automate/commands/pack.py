@@ -38,7 +38,7 @@ PACK = PackManifest(
         "update": SubCommand(
             "",
             f"{_HANDLERS}:update",
-            "Reinstala a partir da origem gravada no índice",
+            "Atualiza pelo manifesto de releases (ou origem gravada no índice)",
             options=(
                 Option("name", metavar="comando"),
                 Option("all", type="bool", help="todos os instaláveis"),

@@ -47,15 +47,20 @@ PACK_SOURCE = textwrap.dedent(
 
 
 def build_archive(
-    tmp_path, command="demo", package="automate_demo", api=">=3,<4", runtime=""
+    tmp_path,
+    command="demo",
+    package="automate_demo",
+    api=">=3,<4",
+    runtime="",
+    version="0.1.0",
 ):
-    path = tmp_path / f"{command}.matepack"
+    path = tmp_path / f"{command}-{version}.matepack"
     meta = {
         "command": command,
         "package": package,
         "entry": f"{package}.pack:PACK",
         "api": api,
-        "version": "0.1.0",
+        "version": version,
         "description": "pack de teste",
     }
     if runtime:
@@ -242,6 +247,106 @@ def test_executor_exposes_pack_command():
 )
 def test_mcp_classifies_pack(args, intent):
     assert classify("/pack", args, {}).intent == intent
+
+
+def test_install_from_source_copies_root_support_files(home, tmp_path, monkeypatch):
+    from automate.packs import runtime as pack_runtime
+
+    pack = tmp_path / "packsrc"
+    package = pack / "src" / "automate_demo"
+    package.mkdir(parents=True)
+    meta = {
+        "command": "demo",
+        "package": "automate_demo",
+        "entry": "automate_demo.pack:PACK",
+        "api": ">=3,<4",
+        "version": "0.1.0",
+        "description": "pack de teste",
+        "source_root": "src",
+        "runtime": "uv",
+        "requirements": "requirements.txt",
+    }
+    (pack / "automate-pack.json").write_text(json.dumps(meta), encoding="utf-8")
+    (pack / "requirements.txt").write_text("pyperclip\n", encoding="utf-8")
+    (pack / "README.md").write_text("demo\n", encoding="utf-8")
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "pack.py").write_text(
+        PACK_SOURCE.format(command="demo", package="automate_demo"),
+        encoding="utf-8",
+    )
+    (package / "handlers.py").write_text(
+        "def run(pack, parsed):\n    return True, {}\n", encoding="utf-8"
+    )
+
+    def fake_ensure(command, requirements, **kwargs):
+        assert str(requirements).endswith("requirements.txt")
+        return paths.packs_store_dir() / command
+
+    monkeypatch.setattr(pack_runtime, "ensure_deps", fake_ensure)
+
+    ok, data = handlers.install(None, {"ref": str(pack)})
+
+    assert ok is True, data
+    store = paths.packs_store_dir() / "demo"
+    assert (store / "requirements.txt").is_file()
+    assert (store / "README.md").is_file()
+    assert (store / "pack.json").is_file()
+    assert installed_commands() == ["demo"]
+
+
+def test_pack_update_uses_release_manifest_and_prepares_runtime(
+    home, tmp_path, monkeypatch, capsys
+):
+    import hashlib
+
+    from automate import update as update_cmd
+    from automate.packs import runtime as pack_runtime
+    from automate import integration
+
+    old = build_archive(tmp_path, runtime="uv", version="0.1.0")
+    assert handlers.install(None, {"ref": str(old)})[0] is True
+
+    new = build_archive(tmp_path, runtime="uv", version="0.2.0")
+    sha = hashlib.sha256(new.read_bytes()).hexdigest()
+    manifest = {
+        "packs": {
+            "demo": {"version": "0.2.0", "file": new.name, "sha256": sha}
+        }
+    }
+    monkeypatch.setattr(
+        update_cmd, "load_packs_manifest", lambda *a, **k: (manifest, str(tmp_path))
+    )
+
+    deps_calls = []
+    monkeypatch.setattr(
+        pack_runtime,
+        "ensure_deps",
+        lambda command, requirements, **kwargs: deps_calls.append(command)
+        or paths.packs_store_dir() / command,
+    )
+    synced = []
+    monkeypatch.setattr(
+        integration.skills,
+        "sync_pack_skills",
+        lambda: synced.append(True) or [],
+    )
+    capsys.readouterr()
+
+    ok, data = handlers.update(None, {"name": "demo"})
+
+    assert ok is True, data
+    assert data["updated"] == ["demo"]
+    assert (paths.packs_store_dir() / "demo" / "pack.json").is_file()
+    assert json.loads(
+        (paths.packs_store_dir() / "demo" / "pack.json").read_text(encoding="utf-8")
+    )["version"] == "0.2.0"
+    assert deps_calls and deps_calls[0] == "demo"
+    assert synced == [True]
+    index = json.loads(
+        (paths.packs_store_dir() / "index.json").read_text(encoding="utf-8")
+    )
+    assert index["demo"]["install_ref"] == "release:demo"
+    assert index["demo"]["version"] == "0.2.0"
 
 
 def test_install_prepara_deps_do_pack(home, tmp_path, monkeypatch):

@@ -155,13 +155,18 @@ def _download_core(manifest: dict, base: str) -> tuple[Path, Path]:
     return folder, wheel
 
 
+def download_pack(entry: dict, base: str, folder: Path) -> Path:
+    """Baixa e valida um ``.matepack`` de uma entrada do manifesto de packs."""
+    file_name, file_sha = _artifact(entry, "file")
+    target = _download(file_name, base, folder / file_name)
+    _verify(target, file_sha)
+    return target
+
+
 def _download_packs(manifest: dict, base: str, folder: Path) -> list[Path]:
     packs: list[Path] = []
     for _name, entry in sorted((manifest.get("packs") or {}).items()):
-        file_name, file_sha = _artifact(entry, "file")
-        target = _download(file_name, base, folder / file_name)
-        _verify(target, file_sha)
-        packs.append(target)
+        packs.append(download_pack(entry, base, folder))
     (folder / "packs-release.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
@@ -214,14 +219,28 @@ def _install_packs(packs: list[Path]) -> None:
 
 
 def _save_previous(folder: Path) -> None:
+    """Guarda o bundle da versão atualmente instalada para rollback.
+
+    ``folder`` é a pasta da versão nova; nunca copiamos o manifesto/artefatos
+    dela para ``previous``. O que vale é a pasta ``updates/<versão atual>``,
+    que pode conter o wheel e os manifests usados na instalação anterior.
+    """
     previous = paths.state_dir() / "updates" / "previous"
+    current = paths.state_dir() / "updates" / version.__version__
+    try:
+        if current.resolve() == folder.resolve():
+            return
+    except OSError:
+        pass
     shutil.rmtree(previous, ignore_errors=True)
     previous.mkdir(parents=True, exist_ok=True)
+    if not current.is_dir():
+        return
     for name in ("release.json", "packs-release.json"):
-        source = folder / name
+        source = current / name
         if source.is_file():
             shutil.copy2(source, previous / name)
-    for item in folder.iterdir():
+    for item in current.iterdir():
         if item.is_file() and item.suffix in (".whl", ".matepack"):
             shutil.copy2(item, previous / item.name)
 
@@ -249,12 +268,26 @@ def _apply(manifest: dict, base: str, *, core: bool, packs: bool, dry_run: bool)
 
     # Reaplica skill/MCP e valida com o CLI novo.
     cli = _cli()
-    subprocess.run(
+    setup = subprocess.run(
         [cli, "setup", "--agents", "auto", "--mcp", "off", "--force"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
-    subprocess.run([cli, "doctor"], capture_output=True, text=True)
+    if setup.returncode != 0:
+        detail = (setup.stderr or setup.stdout or "").strip()[-800:]
+        raise UpdateError(f"setup falhou após atualizar: {detail or setup.returncode}")
+    doctor = subprocess.run(
+        [cli, "doctor"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if doctor.returncode != 0:
+        detail = (doctor.stderr or doctor.stdout or "").strip()[-800:]
+        raise UpdateError(f"doctor falhou após atualizar: {detail or doctor.returncode}")
     target = "Auto-Mate" if core else "Packs"
     print(f"{target} atualizado(s) para {manifest['version']} ({folder})")
     return 0
@@ -316,6 +349,70 @@ def _log_tail(path: Path, limit: int = 1200) -> str:
     return text[-limit:]
 
 
+def _mcp_processes() -> list[dict]:
+    """Lista processos do servidor MCP em execução (Windows)."""
+    if os.name != "nt":
+        return []
+    script = (
+        "$ErrorActionPreference='SilentlyContinue';"
+        "$p = Get-CimInstance Win32_Process | Where-Object { "
+        "$_.Name -ieq 'automate-mcp.exe' -or "
+        "($_.Name -ieq 'python.exe' -and $_.CommandLine -match '(-m\\s+automate\\.mcp)')"
+        "} | ForEach-Object { [pscustomobject]@{ pid=[int]$_.ProcessId; name=[string]$_.Name } };"
+        "if ($p) { @($p) | ConvertTo-Json -Compress }"
+    )
+    try:
+        process = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    raw = (process.stdout or "").strip()
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return []
+    if isinstance(data, dict):
+        data = [data]
+    if not isinstance(data, list):
+        return []
+    result: list[dict] = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        try:
+            pid = int(item.get("pid"))
+        except (TypeError, ValueError):
+            continue
+        if pid == os.getpid():
+            continue
+        result.append({"pid": pid, "name": str(item.get("name") or "automate-mcp.exe")})
+    return result
+
+
+def _warn_mcp_termination(processes: list[dict]) -> None:
+    """Avisa o usuário que os servidores MCP serão encerrados no update."""
+    if not processes:
+        return
+    print(
+        "Aviso: o(s) servidor(es) MCP do Auto-Mate em execução serão encerrados "
+        "para atualizar o núcleo:"
+    )
+    for item in processes:
+        print(f"  - {item['name']} (PID {item['pid']})")
+    print(
+        "Os agentes reconectam o MCP na próxima chamada; se necessário, "
+        "reinicie o agente."
+    )
+
+
 def _windows_delegate(
     manifest: dict,
     base: str,
@@ -327,9 +424,9 @@ def _windows_delegate(
     """Delega a substituição do núcleo a um processo separado e supervisiona.
 
     O stdin vai para ``DEVNULL`` porque um handle inválido (agente/GUI) faz o
-    ``Popen`` falhar com ``WinError 50``. O filho é checado após 1,5 s: sair
-    nesse intervalo com log vazio significa que ele não executou, e o comando
-    falha em vez de anunciar sucesso.
+    ``Popen`` falhar com ``WinError 50``. O comando aguarda o helper concluir
+    (acompanhando log/status) e devolve o exit code real; o ``install.ps1``
+    encerra os servidores MCP que estejam travando o ambiente do uv tool.
     """
     folder, _wheel = _download_core(manifest, base)
     installer_name = str(manifest.get("installer") or "install.ps1")
@@ -342,6 +439,8 @@ def _windows_delegate(
     command = _delegate_command(
         installer, folder, core=core, packs=packs, version=version_arg
     )
+
+    _warn_mcp_termination(_mcp_processes())
 
     try:
         with log.open("a", encoding="utf-8") as handle:
@@ -359,23 +458,33 @@ def _windows_delegate(
     pid_file.write_text(str(process.pid), encoding="utf-8")
     print(f"instalador iniciado (PID {process.pid}); log: {log}")
 
-    deadline = time.monotonic() + 1.5
+    try:
+        timeout = float(os.environ.get("AUTOMATE_UPDATE_TIMEOUT") or 900)
+    except ValueError:
+        timeout = 900.0
+    deadline = time.monotonic() + max(timeout, 5.0)
+    code = None
     while time.monotonic() < deadline:
         time.sleep(0.1)
         code = process.poll()
-        if code is None:
-            continue
-        detail = _log_tail(log)
-        if code != 0 or not detail:
-            print(
-                f"falha: o instalador terminou com código {code} sem concluir "
-                f"({detail or 'log vazio'})"
-            )
-            return 1
-        print(detail)
-        return 0
+        if code is not None:
+            break
 
-    print("a atualização continua em segundo plano; feche o terminal ao final.")
+    if code is None:
+        print(
+            f"falha: o instalador ainda está em execução após {timeout:g}s; "
+            f"acompanhe o log em {log}"
+        )
+        return 1
+
+    detail = _log_tail(log)
+    if code != 0 or not detail:
+        print(
+            f"falha: o instalador terminou com código {code} sem concluir "
+            f"({detail or 'log vazio'})"
+        )
+        return code if isinstance(code, int) and code > 0 else 1
+    print(detail)
     return 0
 
 
@@ -451,6 +560,7 @@ __all__ = [
     "DEFAULT_MANIFEST",
     "DEFAULT_PACKS_MANIFEST",
     "UpdateError",
+    "download_pack",
     "load_manifest",
     "load_packs_manifest",
     "run",

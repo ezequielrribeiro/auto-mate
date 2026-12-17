@@ -193,17 +193,79 @@ function Save-Previous {
         Remove-Item -LiteralPath $PreviousDir -Recurse -Force
     }
     New-Item -ItemType Directory -Force -Path $PreviousDir | Out-Null
+    $wheel = Join-Path $PreviousDir "automate-$VersionName-py3-none-any.whl"
+    $saved = $false
     try {
         $tag = "v$VersionName"
         $url = "https://github.com/$Repo/releases/download/$tag/automate-$VersionName-py3-none-any.whl"
-        $wheel = Join-Path $PreviousDir "automate-$VersionName-py3-none-any.whl"
         Invoke-WebRequest -Uri $url -OutFile $wheel -UseBasicParsing
-        Copy-Item -LiteralPath (Join-Path $Base "release.json") -Destination (Join-Path $PreviousDir "release.json") -ErrorAction SilentlyContinue
-        Write-Host "    previous version saved in $PreviousDir"
+        $saved = $true
     }
     catch {
-        Write-Warning "could not save the previous wheel for rollback: $($_.Exception.Message)"
+        $cached = Join-Path (Join-Path $UpdatesDir $VersionName) "automate-$VersionName-py3-none-any.whl"
+        if (Test-Path -LiteralPath $cached) {
+            Copy-Item -LiteralPath $cached -Destination $wheel -Force
+            $saved = $true
+        }
     }
+    if ($saved) {
+        $sha = (Get-FileHash -LiteralPath $wheel -Algorithm SHA256).Hash.ToLower()
+        $previous = [ordered]@{
+            schema        = $Manifest.schema
+            version       = $VersionName
+            python        = $Manifest.python
+            installer     = $Manifest.installer
+            core          = [ordered]@{ wheel = (Split-Path -Leaf $wheel); sha256 = $sha }
+            packs_release = (Get-PacksSource $Manifest)
+            notes         = ""
+        }
+        $previous | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $PreviousDir "release.json") -Encoding UTF8
+        Write-Host "    previous version saved in $PreviousDir"
+    }
+    else {
+        Write-Warning "could not save the previous wheel for rollback"
+    }
+    $oldDir = Join-Path $UpdatesDir $VersionName
+    $oldPacks = Join-Path $oldDir "packs-release.json"
+    if (Test-Path -LiteralPath $oldPacks) {
+        Copy-Item -LiteralPath $oldPacks -Destination (Join-Path $PreviousDir "packs-release.json") -Force -ErrorAction SilentlyContinue
+        try {
+            $pm = Get-Content -LiteralPath $oldPacks -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($name in $pm.packs.PSObject.Properties.Name) {
+                $file = Join-Path $oldDir $pm.packs.$name.file
+                if (Test-Path -LiteralPath $file) {
+                    Copy-Item -LiteralPath $file -Destination (Join-Path $PreviousDir $pm.packs.$name.file) -Force
+                }
+            }
+        }
+        catch { }
+    }
+}
+
+function Stop-McpServers {
+    $procs = @()
+    try {
+        $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+            $_.Name -ieq "automate-mcp.exe" -or
+            ($_.Name -ieq "python.exe" -and $_.CommandLine -match "(-m\s+automate\.mcp)")
+        } | Where-Object { $_.ProcessId -ne $PID })
+    }
+    catch { }
+    if ($procs.Count -eq 0) { return }
+    Write-Host ""
+    Write-Host "Aviso: o(s) servidor(es) MCP do Auto-Mate em execucao serao encerrados para atualizar o nucleo:" -ForegroundColor Yellow
+    foreach ($p in $procs) {
+        Write-Host "    - $($p.Name) (PID $($p.ProcessId))"
+        & taskkill /F /T /PID $p.ProcessId 2>&1 | Out-Null
+    }
+    Write-Host "    Os agentes reconectam o MCP na proxima chamada; se necessario, reinicie o agente."
+    Start-Sleep -Milliseconds 700
+}
+
+function Get-CliPath {
+    $candidate = Join-Path (Get-ToolBin) "auto-mate.exe"
+    if (Test-Path -LiteralPath $candidate) { return $candidate }
+    return "auto-mate"
 }
 
 function Install-Core {
@@ -214,7 +276,20 @@ function Install-Core {
     Assert-Hash $wheel $core.sha256
     $args = @("tool", "install", "--python", $PythonPin, "--force")
     $args += $wheel
-    Invoke-Checked (@("uv") + $args) "uv tool install"
+    $attempt = 0
+    while ($true) {
+        Stop-McpServers
+        try {
+            Invoke-Checked (@("uv") + $args) "uv tool install"
+            break
+        }
+        catch {
+            $attempt++
+            if ($attempt -ge 3) { throw }
+            Write-Warning "uv tool install falhou; aguardando liberacao de arquivos e tentando de novo ($attempt/3)"
+            Start-Sleep -Seconds 1
+        }
+    }
     $bin = Get-ToolBin
     Add-ToUserPath $bin
     if (-not (Get-Command auto-mate -ErrorAction SilentlyContinue)) {
@@ -236,21 +311,21 @@ function Install-Packs {
         $pack = $packsManifest.packs.$name
         $file = Get-Artifact -Name $pack.file -Base $base -Dest (Join-Path $WorkDir $pack.file)
         Assert-Hash $file $pack.sha256
-        Invoke-Checked @("auto-mate", "/pack", "install", "--ref", $file, "--force") "install pack $name"
+        Invoke-Checked @((Get-CliPath), "/pack", "install", "--ref", $file, "--force") "install pack $name"
     }
 }
 
 function Prepare-Config {
     Write-Step "Preparing config"
-    Invoke-Checked @("auto-mate", "migrate", "--quiet") "auto-mate migrate"
+    Invoke-Checked @((Get-CliPath), "migrate", "--quiet") "auto-mate migrate"
 }
 
 function Integrate {
     Write-Step "Integrating agents"
     $args = @("setup", "--agents", $Agents, "--mcp", $Mcp, "--force")
     if ($NoSkill) { $args += "--no-skill" }
-    Invoke-Checked (@("auto-mate") + $args) "auto-mate setup"
-    Invoke-Checked @("auto-mate", "doctor") "auto-mate doctor"
+    Invoke-Checked (@((Get-CliPath)) + $args) "auto-mate setup"
+    Invoke-Checked @((Get-CliPath), "doctor") "auto-mate doctor"
 }
 
 function Install-FromManifest {
@@ -260,7 +335,7 @@ function Install-FromManifest {
         return
     }
     $current = ""
-    try { $current = ((& auto-mate --version) -replace "^auto-mate\s+", "").Trim() } catch { }
+    try { $current = ((& (Get-CliPath) --version) -replace "^auto-mate\s+", "").Trim() } catch { }
     if ($Update -and $current -and $current -ne $Manifest.version) {
         Save-Previous -Manifest $Manifest -Base $Base -VersionName $current
     }
@@ -285,6 +360,7 @@ function Invoke-Rollback {
         Write-Host "dry-run: would rollback to $($manifest.version)"
         return
     }
+    Stop-McpServers
     Invoke-Checked @("uv", "tool", "install", "--python", $PythonPin, "--force", $wheel.FullName) "uv tool install (rollback)"
     $packsManifestPath = Join-Path $PreviousDir "packs-release.json"
     if (-not $NoPacks -and (Test-Path -LiteralPath $packsManifestPath)) {
@@ -293,7 +369,7 @@ function Invoke-Rollback {
             $pack = $packsManifest.packs.$name
             $file = Join-Path $PreviousDir $pack.file
             if (Test-Path -LiteralPath $file) {
-                Invoke-Checked @("auto-mate", "/pack", "install", "--ref", $file, "--force") "rollback pack $name"
+                Invoke-Checked @((Get-CliPath), "/pack", "install", "--ref", $file, "--force") "rollback pack $name"
             }
         }
     }

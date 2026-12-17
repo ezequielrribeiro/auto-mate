@@ -116,20 +116,32 @@ def _rmtree(path: Path) -> None:
 
 
 def _replace_dir(dest: Path, *, force: bool, writer) -> None:
-    if dest.exists():
-        if not force:
-            raise PackMetaError(f"/{dest.name} já instalado; use --force")
-        _rmtree(dest)
+    if dest.exists() and not force:
+        raise PackMetaError(f"/{dest.name} já instalado; use --force")
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f"{dest.name}.tmp")
+    backup = dest.with_name(f"{dest.name}.bak")
     shutil.rmtree(tmp, ignore_errors=True)
+    shutil.rmtree(backup, ignore_errors=True)
     tmp.mkdir(parents=True)
     try:
         writer(tmp)
     except Exception:
         shutil.rmtree(tmp, ignore_errors=True)
         raise
-    tmp.replace(dest)
+    if dest.exists():
+        dest.replace(backup)
+    try:
+        tmp.replace(dest)
+    except Exception:
+        if backup.exists() and not dest.exists():
+            try:
+                backup.replace(dest)
+            except OSError:
+                pass
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    shutil.rmtree(backup, ignore_errors=True)
 
 
 def _confirm(command: str) -> PackEntry:
@@ -190,6 +202,17 @@ def _install_source(src: Path, *, force: bool) -> PackEntry:
 
     def write(tmp: Path) -> None:
         shutil.copytree(root, tmp, dirs_exist_ok=True)
+        # Arquivos de apoio na raiz do pack (requirements.txt, README etc.)
+        # ficam fora de ``source_root``; o .matepack os leva para a raiz do
+        # store e a instalação por diretório precisa fazer o mesmo.
+        for item in src.iterdir():
+            if not item.is_file():
+                continue
+            if item.name in ("automate-pack.json", "pack.json"):
+                continue
+            if item.suffix in (".pyc", ".pyo"):
+                continue
+            shutil.copy2(item, tmp / item.name)
         # Skills extras ficam fora de ``source_root``; viajam no store para
         # serem anexadas à skill principal do Auto-Mate.
         skills_dir = src / "skills"
@@ -358,6 +381,8 @@ def remove(pack, parsed):
 
 
 def update(pack, parsed):
+    from automate import update as update_cmd
+
     index = _read_index()
     if parsed.get("all"):
         targets = [
@@ -378,20 +403,50 @@ def update(pack, parsed):
         print("[red]nenhum pack instalável para atualizar[/red]")
         return False, {"error": "nenhum pack instalável para atualizar"}
 
+    packs_manifest: dict | None = None
+    packs_base = ""
+    manifest_error = ""
+    try:
+        packs_manifest, packs_base = update_cmd.load_packs_manifest()
+    except update_cmd.UpdateError as exc:
+        manifest_error = str(exc)
+
+    download_dir = paths.state_dir() / "updates" / "packs"
     updated: list[str] = []
     failures: list[dict] = []
     for entry in targets:
-        ref = (index.get(entry.command) or {}).get("install_ref") or entry.source
+        recorded = (index.get(entry.command) or {}).get("install_ref") or ""
+        manifest_entry = None
+        if packs_manifest is not None:
+            raw = packs_manifest.get("packs") or {}
+            manifest_entry = raw.get(entry.command) if isinstance(raw, dict) else None
         try:
-            refreshed = _install_ref(ref, force=True)
-        except (PackMetaError, PackLoadError, OSError) as exc:
+            if manifest_entry:
+                artifact = update_cmd.download_pack(
+                    manifest_entry, packs_base, download_dir
+                )
+                refreshed = _install_ref(str(artifact), force=True)
+                ref = f"release:{entry.command}"
+            elif recorded and not recorded.startswith("release:"):
+                refreshed = _install_ref(recorded, force=True)
+                ref = recorded
+            else:
+                reason = manifest_error or (
+                    f"/{entry.command} não está no manifesto de releases"
+                )
+                raise PackMetaError(reason)
+            _prepare_runtime(refreshed, no_deps=False, offline=False)
+            _record(refreshed, ref)
+        except (PackMetaError, PackLoadError, OSError, BootstrapError) as exc:
             failures.append({"command": entry.command, "error": str(exc)})
             print(f"[red]/{entry.command}: {exc}[/red]")
             continue
-        _record(refreshed, ref)
         updated.append(refreshed.command)
         print(f"🔄 /{refreshed.command} atualizado")
+        print(f"   versão: {refreshed.version or '-'}")
 
+    if updated:
+        _sync_pack_skills()
     return (not failures), {"updated": updated, "failures": failures}
 
 
