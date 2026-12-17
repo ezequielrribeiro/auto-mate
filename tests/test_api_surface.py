@@ -25,3 +25,29 @@ def test_api_nao_puxa_deps_pesadas():
     )
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
     subprocess.run([sys.executable, "-c", code], check=True, env=env, cwd=ROOT)
+
+
+def test_pack_config_le_secao(tmp_path, monkeypatch):
+    import json
+
+    from automate import api
+
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "automate.json").write_text(
+        json.dumps({"minha": {"chave": "valor"}}), encoding="utf-8"
+    )
+    monkeypatch.setenv("AUTOMATE_HOME", str(home))
+
+    assert api.pack_config()["minha"] == {"chave": "valor"}
+    assert api.pack_config("minha") == {"chave": "valor"}
+    assert api.pack_config("ausente") == {}
+
+
+def test_run_command_executa_e_devolve_saida():
+    from automate import api
+
+    ok, data, output = api.run_command(["/help"])
+    assert ok is True
+    assert isinstance(data, dict)
+    assert "automate-result" in output

@@ -146,6 +146,38 @@ def test_subcommand_help_does_not_run_the_handler(calls, capsys):
     assert calls == []
 
 
+def test_subcommand_help_shows_default_action(capsys):
+    command = PackCommand(_manifest())
+
+    ok, _ = command.execute(["fail", "--help"])
+
+    out = capsys.readouterr().out
+    assert ok is True
+    assert "/docker fail" in out
+    assert "padrão: go" in out
+
+
+def test_usage_override_with_brackets_is_escaped(capsys):
+    manifest = PackManifest(
+        COMMAND="x",
+        DESCRIPTION="x",
+        SUBS={
+            "run": SubCommand(
+                "[argumentos]",
+                "fake_pack_handlers:raw",
+                passthrough=True,
+            )
+        },
+    )
+    command = PackCommand(manifest)
+
+    ok, _ = command.execute(["run", "--help"])
+
+    out = capsys.readouterr().out
+    assert ok is True
+    assert r"/x run \[argumentos]" in out
+
+
 def test_handler_result_is_forwarded(calls):
     command = PackCommand(_manifest())
 
@@ -218,6 +250,36 @@ def test_passthrough_help_uses_the_free_usage(capsys):
     assert ok is True and data == {"help": True}
     assert "/mapper run <tarefa> [--chave valor ...]" in out
     assert "Executa uma tarefa" in out
+
+
+def test_accepts_host_flags_requires_passthrough():
+    with pytest.raises(ValueError, match="accepts_host_flags"):
+        SubCommand(
+            "",
+            "fake_pack_handlers:run",
+            options=(Option("x"),),
+            accepts_host_flags=True,
+        )
+
+
+def test_accepts_host_flags_controls_passthrough_support():
+    from automate.mcp import catalog
+
+    spec = SubCommand(
+        "<x>", "fake_pack_handlers:raw", passthrough=True, accepts_host_flags=True
+    )
+    manifest = PackManifest(
+        COMMAND="x", DESCRIPTION="x", SUBS={"run": spec}
+    )
+    assert catalog.supports(manifest, "run", "yes") is True
+    assert catalog.supports(manifest, "run", "no-clipboard") is True
+    plain = PackManifest(
+        COMMAND="y",
+        DESCRIPTION="y",
+        SUBS={"run": SubCommand("<x>", "fake_pack_handlers:raw", passthrough=True)},
+    )
+    assert catalog.supports(plain, "run", "yes") is False
+    assert catalog.supports(plain, "run", "no-clipboard") is False
 
 
 def test_passthrough_requires_usage():

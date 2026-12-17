@@ -27,6 +27,8 @@ def test_builtin_reads_and_writes():
     assert classify("/mapper", ["run", "graph:viz"], {}).intent == "write"
     assert classify("/mapper", ["projects"], {}).intent == "read"
     assert classify("/mapper", ["config", "--project", "cli"], {}).intent == "read"
+    assert classify("/mapper", ["config"], {}).intent == "read"
+    assert classify("/mapper", ["config", "--set", "chave", "valor"], {}).intent == "destructive"
     assert classify("/rag", ["list"], {}).intent == "read"
     assert classify("/rag", ["search", "--query", "x"], {}).intent == "read"
     assert classify("/rag", ["ingest"], {}).intent == "write"
@@ -43,6 +45,24 @@ def test_playwright_reads_writes_and_destructive():
     assert classify("/playwright", ["version"], {}).intent == "read"
     assert classify("/playwright", ["commands"], {}).intent == "read"
     assert classify("/playwright", ["help-command", "click"], {}).intent == "read"
+    assert classify("/playwright", ["eval", "document.title"], {}).intent == "destructive"
+    for sub in (
+        "request",
+        "request-headers",
+        "request-body",
+        "response-headers",
+        "response-body",
+        "cookie-list",
+        "cookie-get",
+        "localstorage-list",
+        "localstorage-get",
+        "sessionstorage-list",
+        "sessionstorage-get",
+    ):
+        assert classify("/playwright", [sub], {}).intent == "denied", sub
+    # can be released explicitly via mcp.commands
+    config = _cfg(commands={"/playwright": {"default": "write", "read_when": ["cookie-list"]}})
+    assert classify("/playwright", ["cookie-list"], config).intent == "read"
     assert classify("/playwright", ["open", "https://example.com"], {}).intent == "write"
     assert classify("/playwright", ["click", "e5"], {}).intent == "write"
     assert classify("/playwright", ["run", "goto", "https://example.com"], {}).intent == "write"

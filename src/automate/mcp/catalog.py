@@ -38,7 +38,12 @@ def _options(options) -> list[dict]:
     ]
 
 
+_HOST_FLAGS = ("yes", "dry-run", "no-clipboard")
+
+
 def _supports(spec, option_name: str) -> bool:
+    if spec.passthrough:
+        return bool(spec.accepts_host_flags and option_name in _HOST_FLAGS)
     if any(option.name == option_name for option in spec.options):
         return True
     return any(
@@ -68,8 +73,7 @@ def _subcommand(pack: str, name: str, spec, config: dict | None) -> dict:
         "options": _options(spec.options),
         "supports_yes": _supports(spec, "yes"),
         "supports_dry_run": _supports(spec, "dry-run"),
-        "supports_no_clipboard": spec.passthrough
-        or _supports(spec, "no-clipboard"),
+        "supports_no_clipboard": _supports(spec, "no-clipboard"),
     }
 
 

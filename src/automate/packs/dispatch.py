@@ -41,16 +41,18 @@ class PackCommand(Command):
 
     # ------------------------------------------------------------------ help
     def _sub_usage(self, sub: str, spec: SubCommand) -> str:
-        lines = usage_lines(self.name, sub, spec)
+        lines = [_escape(line) for line in usage_lines(self.name, sub, spec)]
         if spec.description:
-            lines.append(f"  {spec.description}")
+            lines.append(f"  {_escape(spec.description)}")
+        if spec.default_action:
+            lines.append(f"  padrão: {_escape(spec.default_action)}")
         return "\n".join(lines)
 
     def get_usage(self) -> str:
-        lines = [f"/{self.name} - {self.description}", "", "Uso:"]
+        lines = [_escape(f"/{self.name} - {self.description}"), "", "Uso:"]
         for sub, spec in self.manifest.SUBS.items():
             for line in usage_lines(self.name, sub, spec):
-                lines.append(f"  {line}")
+                lines.append(f"  {_escape(line)}")
         return "\n".join(lines)
 
     # ------------------------------------------------------------------ exec

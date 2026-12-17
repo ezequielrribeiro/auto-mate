@@ -25,6 +25,8 @@ class SubCommand:
     ``passthrough`` entrega a ``argv`` crua ao handler, sem schema: é o escape
     hatch para packs cujo catálogo de parâmetros é dinâmico (ex.: tarefas do
     mapper). Nesse modo ``usage`` é obrigatório e não há ``options``/``actions``.
+    ``accepts_host_flags`` declara que o handler passthrough aceita as opções
+    globais do host (``--yes``/``--dry-run``/``--no-clipboard``).
     """
 
     usage: str
@@ -34,6 +36,7 @@ class SubCommand:
     options: tuple[Option, ...] = ()
     default_action: str | None = None
     passthrough: bool = False
+    accepts_host_flags: bool = False
 
     def __post_init__(self) -> None:
         if not self.target:
@@ -46,6 +49,8 @@ class SubCommand:
                 raise ValueError(
                     "passthrough não combina com options/actions"
                 )
+        elif self.accepts_host_flags:
+            raise ValueError("accepts_host_flags exige passthrough")
         elif not self.options and not self.actions:
             raise ValueError(
                 "subcomando sem schema (informe options ou actions)"

@@ -430,10 +430,9 @@ def execute_argv(
         # Plugin solto: sem schema declarado, não injeta flags.
         supports_yes = supports_dry = supports_clip = False
     else:
-        passthrough = bool(sub) and catalog.is_passthrough(manifest, sub)
-        supports_yes = passthrough or catalog.supports(manifest, sub, "yes")
-        supports_dry = passthrough or catalog.supports(manifest, sub, "dry-run")
-        supports_clip = passthrough or catalog.supports(manifest, sub, "no-clipboard")
+        supports_yes = catalog.supports(manifest, sub, "yes")
+        supports_dry = catalog.supports(manifest, sub, "dry-run")
+        supports_clip = catalog.supports(manifest, sub, "no-clipboard")
 
     if dry_run:
         if not supports_dry:
