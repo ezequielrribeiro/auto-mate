@@ -145,6 +145,9 @@ lidas pelos packs — cada README de pack documenta as suas.
 | `AUTOMATE_SKINS` | diretórios extras de skins (`;`) |
 | `AUTOMATE_PACKS_RELEASE` | manifesto alternativo do release de packs |
 | `AUTOMATE_NO_CLIPBOARD` | desliga o clipboard (usado pela skill) |
+| `AUTOMATE_ALLOW_WRITE` / `AUTOMATE_ALLOW_DESTRUCTIVE` | sobrescrevem `mcp.allow_write`/`allow_destructive` no processo do MCP |
+| `AUTOMATE_CWD`, `AUTOMATE_TIMEOUT`, `AUTOMATE_MAX_CHARS`, `AUTOMATE_MCP_DEBUG`, `AUTOMATE_MCP_MODE` | ajustes do servidor MCP nativo |
+| `AUTOMATE_API_TOKEN` | token Bearer do `api_server.py` (shim de dev); obrigatório fora do loopback |
 
 ## Packs
 
@@ -174,8 +177,9 @@ auto-mate update --rollback
 `--core` troca só o núcleo, `--packs` reinstala só os packs e `--all` faz os dois. No
 Windows, `--core` e `--all` rodam o instalador em segundo plano (o `auto-mate.exe` em uso
 não pode ser substituído) e registram PID, log e `updates/last-status.json`; `--packs`
-roda no próprio processo. Detalhes e troubleshooting em
-[`docs/instalacao.md`](docs/instalacao.md).
+roda no próprio processo. O `update` só aceita URLs HTTPS e exige `sha256` para wheel e
+`.matepack`; o instalador PowerShell só roda após conferir o `installer_sha256` do
+manifesto. Detalhes e troubleshooting em [`docs/instalacao.md`](docs/instalacao.md).
 
 ## Integração com agentes
 

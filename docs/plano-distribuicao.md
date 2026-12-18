@@ -1,5 +1,7 @@
 # Plano — Distribuição do Auto-Mate (SDK, pacotes de plugin e execução autônoma)
 
+> **Documento hist?rico (planejamento).** Pode citar comandos, flags e caminhos antigos; a refer?ncia atual s?o README, `docs/instalacao.md`, `docs/task-runner.md` e as skills.
+
 **Status:** todas as ondas concluídas (W0–W7, 01/12/2026). Release validada com
 `scripts/release.py` e documentada em `docs/instalacao.md`. Detalhe da W1 em `docs/plano-distribuicao-w1.md`.
 **Objetivo:** transformar o repositório num **produto instalável**: um núcleo

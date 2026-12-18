@@ -1,5 +1,7 @@
 # W1 — Execução detalhada: SDK `automate`, layout `src/` e caminhos
 
+> **Documento hist?rico (planejamento).** Pode citar comandos, flags e caminhos antigos; a refer?ncia atual s?o README, `docs/instalacao.md`, `docs/task-runner.md` e as skills.
+
 **Status:** concluída (30/11/2026) — C1..C4 commitados, tag `w1-sdk`
 **Pré-requisito:** W0 — `pyproject.toml`, `core/version.py`, CI, 565 testes verdes.
 **Resultado da fase:** `python -m automate` funcionando de qualquer diretório,

@@ -98,6 +98,11 @@ O instalador aceita `-NoCore` (atualiza só os packs), `-NoPacks` (só o núcleo
 O update de packs lê o manifesto separado do repositório de packs. Use
 `AUTOMATE_PACKS_RELEASE` para apontar outra URL.
 
+Integridade: o `update` só aceita manifesto/artefatos por **HTTPS** e exige
+`sha256` para o wheel e para cada `.matepack`. No Windows, o `install.ps1` só é
+executado depois de conferir `installer_sha256` (campo do `release.json` do
+núcleo). Manifesto sem hash ou com nome de artefato fora do padrão é recusado.
+
 Arquivos do update:
 
 | Caminho | Conteúdo |
@@ -148,5 +153,6 @@ uv run python -m pytest tests -q
 uv run python scripts/release.py --clean
 ```
 
-Gera em `dist/`: wheel + sdist, `install.ps1`, `release.json` e `SHA256SUMS`.
-Os packs são publicados pelo repositório `auto-mate-packs`.
+Gera em `dist/`: wheel + sdist, `install.ps1`, `release.json` (com `sha256` do
+wheel e `installer_sha256`) e `SHA256SUMS`. Os packs são publicados pelo
+repositório `auto-mate-packs` (`release.json` com `sha256` por `.matepack`).

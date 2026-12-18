@@ -24,7 +24,7 @@ meu-pack/
 ```
 
 O manifesto declara `command`, `entry`, `api` (`>=3,<4`), `version`,
-`description`, `skills` (nomes em `skills/`) e, se necessário,
+`description`, `skills` (nomes `automate-<nome>` em `skills/`) e, se necessário,
 `runtime: "uv"` + `requirements`. O handler sempre devolve
 `(sucesso, dados | None)`; nunca `None`.
 

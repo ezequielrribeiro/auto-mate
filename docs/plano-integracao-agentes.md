@@ -1,5 +1,7 @@
 # Plano — skills, integração com agentes, runtime e packs sob demanda
 
+> **Documento hist?rico (planejamento).** Pode citar comandos, flags e caminhos antigos; a refer?ncia atual s?o README, `docs/instalacao.md`, `docs/task-runner.md` e as skills.
+
 **Status:** implementado na v0.4.3 (05/12/2026); revisado na v0.6.0 — a
 integração padrão passou a ser **CLI + skill**, com o MCP opcional e skills
 extras de packs anexadas à skill principal.

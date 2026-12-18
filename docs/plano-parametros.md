@@ -1,5 +1,7 @@
 # Plano — Uniformização do formato dos parâmetros
 
+> **Documento hist?rico (planejamento).** Pode citar comandos, flags e caminhos antigos; a refer?ncia atual s?o README, `docs/instalacao.md`, `docs/task-runner.md` e as skills.
+
 **Status:** concluído (29/11/2026); ondas P0–P5 aplicadas na branch `feat/harness-split`
 **Objetivo:** um único contrato de argumentos para todos os comandos do CLI —
 packs de domínio (`/docker`, `/db`, …), os 8 comandos do harness e o scaffold

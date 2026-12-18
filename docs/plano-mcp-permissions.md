@@ -1,5 +1,7 @@
 # Plano — comando de permissões de escrita do MCP
 
+> **Documento hist?rico (planejamento).** Pode citar comandos, flags e caminhos antigos; a refer?ncia atual s?o README, `docs/instalacao.md`, `docs/task-runner.md` e as skills.
+
 **Status:** proposta (sem implementação)
 **Base:** branch `dev` (`783a2a1`)
 **Objetivo:** dar ao usuário um comando de CLI para consultar, habilitar e

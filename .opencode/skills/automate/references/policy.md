@@ -38,3 +38,23 @@ um agente/sistema que fale MCP:
 <cli> mcp config --agent <id|all> --mode full   # acrescenta o catálogo
 <cli> mcp remove --agent <id|all>               # desativa
 ```
+
+Chaves de `mcp` no `automate.json`:
+
+- `allow_write` / `allow_destructive` (padrão `false`); env
+  `AUTOMATE_ALLOW_WRITE` / `AUTOMATE_ALLOW_DESTRUCTIVE` vencem a config.
+- `default_intent` (`write|destructive|denied`): comando sem classificação
+  nunca é `read`.
+- `commands`: regras por comando (`default`, `read_when`, `write_when`,
+  `destructive_when`, `denied_when`, `reason`); a primeira regra que casa vence,
+  na ordem negado → destrutivo → leitura → escrita.
+- `deny_patterns` (regex na linha), `allowed_roots`/`cwd` (subprocesso),
+  `timeout`/`max_timeout`, `max_chars`, `log`, `shortcuts`, `redact`.
+
+Classificações que fogem do óbvio: `/dev run` (inclusive `list`/`--tasks`) é
+`write` e `run --watch*` é negado sempre; `/desktop` é `denied` por padrão
+(`metrics` grava arquivo); `/playwright` classifica pelo comando efetivo (mesmo
+após `run`/`-s`/`--session`/`--config`), com `run-code`/`state-*`/cookies e
+storage de leitura `denied`, `eval`/mutações/instalação `destructive` e
+`--filename` em comando de leitura como `write`; `/watcher` começa `denied`
+(`start`/`run` são bloqueios fixos).

@@ -36,7 +36,7 @@ Só use se você configurou o MCP explicitamente (`auto-mate mcp config`).
 
 ## Mapper
 
-- `map_verify`/`knowledge:verify` devolve `fresh|stale|dirty|unknown`.
+- `/mapper run knowledge:verify --json` devolve `fresh|stale|dirty|unknown`.
 - Sem `sqlglot`, `db:*` fica indisponível; `code:*` continua.
 - `MAPPER_PROGRESS=off|log|stderr|auto` controla o progresso.
 

@@ -29,8 +29,10 @@ Execute `python scripts/discover.py` e leia `cli`, `python`, `state_dir` e
 - Leia antes de escrever: `doctor`, `pack list` e o comando específico.
 - Os packs oficiais vivem no repositório `auto-mate-packs` e são instalados
   com `/pack install`. Sem packs, o núcleo expõe apenas `/help` e `/pack`.
-- Escritas (`/pack install`, `/dev run`, `/docker env start`, `/rag sync`,
-  `/watcher start`) exigem aprovação do usuário. Não contorne isso pelo shell.
+- Escritas (`/pack install`, `/docker env start`, `/rag import`, `/rag ingest`,
+  `/rag reset`, `/watcher clip start`, `/watcher folder start`) e `/dev run`
+  (inclusive `run list`, que carrega e executa o `runfile.py`) exigem aprovação
+  do usuário. Não contorne isso pelo shell.
 - A saída é um bloco `automate-result`; leia `details:`. `[truncado: ...]`
   pede refino com `path`, `glob`, `max_results`, `max_lines` ou `budget`.
 

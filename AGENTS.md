@@ -40,8 +40,9 @@ uv run python scripts/release.py --clean   # wheel/sdist + install.ps1 + release
 - Saída em pipe desativa o clipboard (`AUTOMATE_NO_CLIPBOARD=1`).
 - `auto-mate.cmd`/`auto-mate.ps1` usam `.venv` e `src/` via `PYTHONPATH`; caem
   para `python`/`py` se o `.venv` não existir.
-- `api_server.py` (FastAPI) e `mcp_server.py` são shims de dev; o entry point
-  real do MCP é `automate-mcp` → `automate.mcp.server:main`.
+- `api_server.py` (FastAPI, shim de dev; aplica a política `mcp` e exige
+  `AUTOMATE_API_TOKEN` fora do loopback) e `mcp_server.py` (shim) não vão para o
+  wheel; o entry point real do MCP é `automate-mcp` → `automate.mcp.server:main`.
 
 ## Arquitetura
 
@@ -132,7 +133,8 @@ uv run python scripts/release.py --clean   # wheel/sdist + install.ps1 + release
 
 - Não copie para o clipboard em execução de agente.
 - Windows: abra novas janelas PowerShell com
-  `automate.packs.helpers.proc.ps_launch` (retorna `False` fora do Windows).
+  `automate.packs.helpers.proc.ps_launch` (retorna `False` fora do Windows; roda
+  `powershell -EncodedCommand` sem `shell=True`).
 - Cache do task runner: `.automate/run-cache.json` no diretório do runfile.
 - Exportações da TUI: `automate-output-*.txt` (ignoradas pelo git).
 - Planos/design em `docs/` (distribuição, MCP, parâmetros, task runner).
@@ -142,6 +144,8 @@ uv run python scripts/release.py --clean   # wheel/sdist + install.ps1 + release
 - Núcleo: `AUTOMATE_HOME`, `AUTOMATE_CONFIG`, `AUTOMATE_PACKS`, `AUTOMATE_CLI`,
   `AUTOMATE_PYTHON`, `AUTOMATE_UV`, `AUTOMATE_NO_CLIPBOARD`, `AUTOMATE_HISTORY`,
   `AUTOMATE_OUTPUT_DIR`, `AUTOMATE_SKIN`, `AUTOMATE_SKINS`,
-  `AUTOMATE_PACKS_RELEASE`, `AUTOMATE_RELEASE_URL`, `AUTOMATE_WHEELHOUSE`.
+  `AUTOMATE_PACKS_RELEASE`, `AUTOMATE_RELEASE_URL`, `AUTOMATE_WHEELHOUSE`,
+  `AUTOMATE_API_TOKEN` (Bearer do `api_server.py`).
 - MCP: `AUTOMATE_CWD`, `AUTOMATE_ALLOW_WRITE`, `AUTOMATE_ALLOW_DESTRUCTIVE`,
-  `AUTOMATE_TIMEOUT`, `AUTOMATE_MAX_CHARS`, `AUTOMATE_MCP_DEBUG`.
+  `AUTOMATE_TIMEOUT`, `AUTOMATE_MAX_CHARS`, `AUTOMATE_MCP_DEBUG`,
+  `AUTOMATE_MCP_MODE`.

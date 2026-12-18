@@ -57,8 +57,8 @@ Escritas:
 ## Dev
 
 ```text
-<cli> /dev run list
 <cli> /dev run --task <nome>
+<cli> /dev run list                       # executa o runfile.py (aprovação)
 <cli> /dev new --name <nome> [--root <dir>] [--deps]
 <cli> /dev pack --name <dir>
 <cli> /dev deps --name <dir> [--force]   # pack em desenvolvimento fora do store
@@ -71,10 +71,11 @@ Escritas:
 <cli> /docker logs --container <nome> [--lines N]
 <cli> /rag list [--check]
 <cli> /rag search --query "<texto>" [--source docs] [--top-k 5]
-<cli> /rag ask --question "<pergunta>"
 <cli> /watcher list
 <cli> /watcher clip status
 <cli> /watcher folder status
+<cli> /playwright doctor
+<cli> /playwright snapshot [--depth N]
 ```
 
 ## Saída

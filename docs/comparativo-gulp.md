@@ -1,5 +1,7 @@
 # Comparativo: task runner do Auto-Mate × gulp.js
 
+> **Documento hist?rico (planejamento).** Pode citar comandos, flags e caminhos antigos; a refer?ncia atual s?o README, `docs/instalacao.md`, `docs/task-runner.md` e as skills.
+
 > Análise do subsistema `automate.run` e do comando `/dev run` frente ao
 > gulp.js. O foco é o task runner, não a CLI inteira: o Auto-Mate é um
 > orquestrador de tarefas Python dentro de uma CLI/TUI com packs; o gulp é um

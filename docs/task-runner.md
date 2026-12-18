@@ -105,8 +105,8 @@ def build():
 
 - `src(patterns, base=None, cwd=None, ignore=None, include_hidden=False,
   encoding="utf-8", remove_bom=False, read=True)`.
-- Negação (`!src/vendor/**`), braces (`src/{a,b}.txt`), deduplicação e `base`
-  estável via glob-parent.
+- Negação (`!src/vendor/**`), braces (`src/{a,b}.txt`; com vários prefixos o
+  `base` é o ancestral comum), deduplicação e `base` estável via glob-parent.
 - `PipeStream.pipe` aceita funções, iteráveis de `VinylFile` e nomes de
   transforms registrados.
 - `dest(...)` é um transform; `PipeStream.dest(...)` retorna outro
@@ -127,7 +127,8 @@ def build():
 - O cache fica em `.automate/run-cache.json` (não versionado).
 - A fingerprint padrão usa `size` + `mtime_ns`.
 - `TaskCache(use_hash=True)` inclui SHA-256.
-- O cache é ignorado se a task falhou ou se algum output não existe.
+- O cache é ignorado se a task falhou, se **algum** output falta ou se as opções
+  da task (`ctx.options`) mudaram; falhar remove a entrada anterior.
 - `--no-cache` desativa; `--force` invalida a entrada da task.
 
 ## Watch
@@ -147,7 +148,8 @@ def dev():
 - `--watch-pattern` sobrescreve os padrões; sem ele, usa `inputs` da task ou
   `**/*`.
 
-O MCP classifica `run watch` e `run --watch` como bloqueio fixo (nunca executa).
+O MCP classifica `run watch` e `run --watch` (inclusive `--watch=true`,
+`--watch-background=1`, `--no-watch=true`) como bloqueio fixo (nunca executa).
 
 ## `cmd()`
 
@@ -254,7 +256,8 @@ uma task arbitrária do runfile.
 
 - `parallel` usa threads; CPU-bound continua limitado pelo GIL.
 - `cwd`/`env` por task são globais no processo e serializam a execução.
-- Timeout de função síncrona não mata a thread; ela pode continuar até terminar.
+- Timeout de função síncrona não mata a thread; ela pode continuar até terminar,
+  mantendo o lock de `cwd`/`env` e sem retentar enquanto o worker vive.
 - Cache remoto (HTTP/S3) ainda é roadmap; `--cache-dir` cobre cache compartilhado
   em disco.
 - `--dry-run` percorre deps declaradas e composições estáticas; `return
