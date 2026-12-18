@@ -107,6 +107,8 @@ class WatchHandle:
         self._runs = 0
         self._errors = 0
         self._lock = threading.RLock()
+        # Raiz fixa do watch: `Path.cwd()` é global e muda durante tasks com cwd.
+        self._root = Path.cwd().resolve()
 
     # ------------------------------------------------------------------ estado
     @property
@@ -140,7 +142,7 @@ class WatchHandle:
                 self.join()
             return self
 
-        cwd = Path.cwd()
+        cwd = self._root = Path.cwd().resolve()
         self._started_at = time.monotonic()
         self._stop.clear()
 
@@ -193,7 +195,7 @@ class WatchHandle:
     def enqueue(self, path: str, event: str) -> None:
         if self._stop.is_set():
             return
-        cwd = Path.cwd()
+        cwd = self._root
         try:
             candidate = Path(path)
         except (TypeError, ValueError):

@@ -59,7 +59,8 @@ class Composite:
         if not resolved:
             return True
 
-        if any(task_def is None for task_def in resolved):
+        missing = any(task_def is None for task_def in resolved)
+        if missing:
             message = "task não encontrada no parallel"
             if not ctx.continue_on_error:
                 raise TaskError(message)
@@ -67,14 +68,27 @@ class Composite:
 
         workers = ctx.max_parallel or len(resolved)
         workers = max(1, min(workers, len(resolved)))
-        ok = True
+        ok = not missing
         errors: list[BaseException] = []
+        # A pilha de execução é thread-local: o worker precisa da pilha da
+        # thread que chamou o parallel para detectar ciclos (em vez de
+        # deadlockar no task_lock da task que já está em execução).
+        parent_stack = list(ctx.stack)
+
+        def _run_in_worker(task_def, parent=parent_stack):
+            stack = ctx.stack
+            stack.clear()
+            stack.extend(parent)
+            try:
+                return task_def.run(ctx)
+            finally:
+                stack.clear()
 
         with concurrent.futures.ThreadPoolExecutor(
             max_workers=workers, thread_name_prefix="automate-parallel"
         ) as pool:
             futures = {
-                pool.submit(task_def.run, ctx): task_def
+                pool.submit(_run_in_worker, task_def): task_def
                 for task_def in resolved
                 if task_def is not None
             }

@@ -792,11 +792,15 @@ class MyCLIApp(App):
     @work(thread=True, exclusive=True)
     def _run_command(self, command: str) -> None:
         from automate.packs import progress as host_progress
+        from automate.run.context import clear_cancel
 
         host_progress.set_sink(self._write_progress)
 
         started = time.perf_counter()
         try:
+            # Cancelamento é por execução: limpa o flag global antes de rodar
+            # (senão um Ctrl+X anterior cancela tudo para sempre).
+            clear_cancel()
             result = self.executor.execute(command)
             success, _ = self.executor.last_result
         except Exception as exc:  # noqa: BLE001 - worker nunca deve morrer calado

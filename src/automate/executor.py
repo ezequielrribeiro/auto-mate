@@ -14,6 +14,14 @@ class CommandExecutor:
     def __init__(self, registry):
         self.registry = registry
         self.last_result = (True, None)
+        self._local = threading.local()
+
+    def _set_result(self, result) -> None:
+        """Grava ``last_result``; worker abandonado após timeout é ignorado."""
+        abandoned = getattr(self._local, "abandoned", None)
+        if abandoned is not None and abandoned.is_set():
+            return
+        self.last_result = result
 
     def execute(self, input_line: str):
         name, args = CommandParser.parse(input_line)
@@ -29,10 +37,15 @@ class CommandExecutor:
     ):
         """Executa uma linha com cwd/env/timeout (usado por ``cmd()``)."""
         name, args = CommandParser.parse(input_line)
+        abandoned = threading.Event()
 
         def run():
-            with _working_directory(cwd), _environment(env):
-                return self._execute(name, args)
+            self._local.abandoned = abandoned
+            try:
+                with _working_directory(cwd), _environment(env):
+                    return self._execute(name, args)
+            finally:
+                self._local.abandoned = None
 
         if not timeout or timeout <= 0:
             return run()
@@ -40,17 +53,20 @@ class CommandExecutor:
         pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="automate-cmd")
         future = pool.submit(run)
         try:
-            return future.result(timeout=timeout)
+            result = future.result(timeout=timeout)
         except FuturesTimeoutError:
+            # O worker pode continuar vivo: marca para não sobrescrever
+            # `last_result` depois e libera o pool sem esperar.
+            abandoned.set()
             future.cancel()
             pool.shutdown(wait=False, cancel_futures=True)
-            self.last_result = (False, {"error": f"timeout após {timeout:g}s"})
+            self._set_result((False, {"error": f"timeout após {timeout:g}s"}))
             return f"[red]Comando excedeu {timeout:g}s[/red]"
         except Exception:
             pool.shutdown(wait=False, cancel_futures=True)
             raise
-        else:
-            pool.shutdown(wait=True)
+        pool.shutdown(wait=True)
+        return result
 
     def execute_args(self, argv: list[str]):
         """Executa a partir de uma lista de argumentos, sem passar por shlex.
@@ -59,7 +75,7 @@ class CommandExecutor:
         não interativo.
         """
         if not argv:
-            self.last_result = (False, {"error": "comando vazio"})
+            self._set_result((False, {"error": "comando vazio"}))
             return ""
 
         name = argv[0]
@@ -69,19 +85,19 @@ class CommandExecutor:
 
     def _execute(self, name: str, args: list[str]):
         if not name:
-            self.last_result = (False, {"error": "comando vazio"})
+            self._set_result((False, {"error": "comando vazio"}))
             return ""
 
         command = self.registry.get(name)
 
         if not command:
-            self.last_result = (False, {"error": "comando não encontrado"})
+            self._set_result((False, {"error": "comando não encontrado"}))
             return "[red]Comando não encontrado[/red]"
 
         if not getattr(command, "owns_help", False) and any(
             arg in ("--help", "-h") for arg in args
         ):
-            self.last_result = (True, {"help": True})
+            self._set_result((True, {"help": True}))
             return command.get_usage()
 
         buffer = io.StringIO()
@@ -90,7 +106,7 @@ class CommandExecutor:
             with contextlib.redirect_stdout(buffer):
                 result = command.execute(args)
         except Exception as e:
-            self.last_result = (False, {"error": str(e)})
+            self._set_result((False, {"error": str(e)}))
             printed = buffer.getvalue().strip()
             if printed:
                 return printed + f"\n[red]Erro: {e}[/red]"
@@ -99,7 +115,7 @@ class CommandExecutor:
         if result is None:
             result = (True, None)
 
-        self.last_result = result
+        self._set_result(result)
 
         return buffer.getvalue().strip()
 

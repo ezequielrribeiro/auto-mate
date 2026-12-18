@@ -50,7 +50,7 @@ def src(
                 contents = contents[len(_UTF8_BOM) :]
 
             try:
-                relative = filepath.relative_to(resolved_base)
+                relative = filepath.resolve().relative_to(resolved_base)
             except ValueError:
                 relative = Path(filepath.name)
 

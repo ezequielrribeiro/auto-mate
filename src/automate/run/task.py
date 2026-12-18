@@ -170,10 +170,13 @@ class TaskDefinition:
                     ctx.emit(self.name, "success", duration=duration)
                     if ctx.cache is not None:
                         try:
-                            ctx.cache.record(self, duration, ok=True)
+                            ctx.cache.record(
+                                self, duration, ok=True, options=ctx.options
+                            )
                         except Exception:  # noqa: BLE001 - cache não derruba a task
                             pass
                 else:
+                    self._invalidate_cache(ctx)
                     ctx.emit(
                         self.name,
                         "failed",
@@ -182,6 +185,7 @@ class TaskDefinition:
                     )
                 return ok
             except TaskCancelled:
+                self._invalidate_cache(ctx)
                 ctx.mark_done(self.name, False)
                 ctx.emit(
                     self.name,
@@ -191,6 +195,7 @@ class TaskDefinition:
                 )
                 raise
             except Exception as exc:
+                self._invalidate_cache(ctx)
                 ctx.mark_done(self.name, False)
                 ctx.emit(
                     self.name,
@@ -209,9 +214,17 @@ class TaskDefinition:
         if ctx.cache is None or not self.inputs:
             return False
         try:
-            return bool(ctx.cache.is_fresh(self))
+            return bool(ctx.cache.is_fresh(self, options=ctx.options))
         except Exception:  # noqa: BLE001 - cache nunca impede a execução
             return False
+
+    def _invalidate_cache(self, ctx: RunContext) -> None:
+        if ctx.cache is None:
+            return
+        try:
+            ctx.cache.invalidate(self.name)
+        except Exception:  # noqa: BLE001 - cache nunca derruba a task
+            pass
 
     def _execute(self, ctx: RunContext):
         attempts = self.retries + 1
@@ -222,6 +235,10 @@ class TaskDefinition:
             try:
                 return self._execute_once(ctx)
             except TaskCancelled:
+                raise
+            except TaskTimeoutError:
+                # A thread do worker pode continuar viva: não disparar uma
+                # segunda execução concorrente da mesma task.
                 raise
             except Exception as exc:  # noqa: BLE001 - retry controlado
                 last_error = exc
@@ -245,22 +262,32 @@ class TaskDefinition:
         cwd = self._task_cwd(ctx)
         env = self._task_env(ctx)
 
-        # cwd/env são globais no processo; quando uma task os define, a execução
-        # é serializada para não corromper tarefas paralelas.
-        lock = _ENV_LOCK if (cwd is not None or env) else contextlib.nullcontext()
-        with lock:
-            with _working_directory(cwd), _environment(env):
-                if self.timeout and self.timeout > 0:
-                    return self._call_with_timeout(ctx)
-                return self._call(ctx)
+        def run():
+            # cwd/env são globais no processo; quando uma task os define, a
+            # execução é serializada para não corromper tarefas paralelas. O
+            # lock e a troca de cwd/env ficam no próprio worker: se houver
+            # timeout, o worker mantém o lock até terminar de verdade.
+            lock = _ENV_LOCK if (cwd is not None or env) else contextlib.nullcontext()
+            with lock:
+                with _working_directory(cwd), _environment(env):
+                    return self._call(ctx)
+
+        if self.timeout and self.timeout > 0:
+            return self._call_with_timeout(run)
+        return run()
 
     def _task_cwd(self, ctx: RunContext) -> Path | None:
         raw = self.cwd if self.cwd is not None else ctx.cwd
         if raw is None:
             return None
-        path = Path(raw)
-        base = Path(ctx.cwd) if ctx.cwd is not None else Path.cwd()
-        return path if path.is_absolute() else (base / path)
+        if self.cwd is None:
+            # `ctx.cwd` já é relativo ao cwd do processo; não prefixar de novo.
+            return Path(raw)
+        path = Path(self.cwd)
+        if path.is_absolute():
+            return path
+        base = Path(ctx.cwd).resolve() if ctx.cwd is not None else Path.cwd()
+        return base / path
 
     def _task_env(self, ctx: RunContext) -> dict[str, str] | None:
         merged = dict(ctx.env or {})
@@ -268,11 +295,11 @@ class TaskDefinition:
             merged.update(self.env)
         return merged or None
 
-    def _call_with_timeout(self, ctx: RunContext):
+    def _call_with_timeout(self, call):
         pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="automate-task")
-        future = pool.submit(self._call, ctx)
+        future = pool.submit(call)
         try:
-            return future.result(timeout=self.timeout)
+            result = future.result(timeout=self.timeout)
         except FuturesTimeoutError:
             future.cancel()
             pool.shutdown(wait=False, cancel_futures=True)
@@ -283,8 +310,8 @@ class TaskDefinition:
         except Exception:
             pool.shutdown(wait=False, cancel_futures=True)
             raise
-        else:
-            pool.shutdown(wait=True)
+        pool.shutdown(wait=True)
+        return result
 
     def _call(self, ctx: RunContext):
         if self.fn is None:

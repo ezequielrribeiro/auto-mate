@@ -153,7 +153,9 @@ def match_one(path: str, pattern: str, cwd: Path) -> bool:
 
 
 def matches(path: str | Path, patterns: str | Iterable[str], cwd: Path | None = None) -> bool:
-    cwd = Path(cwd or Path.cwd())
+    # `cwd` sempre absoluto/resolvido: senão `relative_to` falha com cwd relativo
+    # (ex.: cwd=".") e as negações/ignore deixam de casar.
+    cwd = Path(cwd or Path.cwd()).resolve()
     positives, negatives = split_patterns(patterns)
     if not positives:
         return False
@@ -196,7 +198,7 @@ def resolve_files(
     include_hidden: bool = False,
     include_dirs: bool = False,
 ) -> list[Path]:
-    cwd = Path(cwd or Path.cwd())
+    cwd = Path(cwd or Path.cwd()).resolve()
     positives, negatives = split_patterns(patterns)
     ignore_patterns = as_patterns(ignore) if ignore else []
 
@@ -216,7 +218,9 @@ def resolve_files(
                 if ignore_patterns and matches(absolute, ignore_patterns, cwd):
                     continue
                 seen.add(key)
-                found.append(absolute)
+                # Mantém o caminho original (não resolvido) para preservar
+                # `is_symlink()` em `src(..., resolve_symlinks=False)`.
+                found.append(path)
     return found
 
 
@@ -227,20 +231,23 @@ def resolve_base(
     cwd: Path | str | None = None,
     base: Path | str | None = None,
 ) -> Path:
-    cwd = Path(cwd or Path.cwd())
+    cwd = Path(cwd or Path.cwd()).resolve()
     if base is not None:
         return Path(base).resolve()
 
     positives, _ = split_patterns(patterns)
     parents: list[Path] = []
     for pattern in positives:
-        parent = Path(glob_parent(expand_braces(pattern)[0]))
-        if not parent.is_absolute():
-            parent = cwd / parent
-        try:
-            parents.append(parent.resolve())
-        except OSError:
-            parents.append(cwd)
+        for expanded in expand_braces(pattern):
+            parent = Path(glob_parent(expanded))
+            if not parent.is_absolute():
+                parent = cwd / parent
+            try:
+                parent = parent.resolve()
+            except OSError:
+                parent = cwd
+            if parent not in parents:
+                parents.append(parent)
 
     if not parents:
         return cwd
