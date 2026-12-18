@@ -8,7 +8,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 COMMAND_RE = re.compile(r"^[a-z][a-z0-9-]*$")
-SKILL_RE = re.compile(r"^[a-z][a-z0-9-]*$")
+# Skills extras de packs vivem ao lado da skill principal e precisam do prefixo
+# `automate-` para serem removidas junto com o pack (remove_pack_skills).
+SKILL_RE = re.compile(r"^automate-[a-z0-9][a-z0-9-]*$")
 PLATFORMS = ("", "win32", "linux", "darwin", "freebsd")
 
 _OPS = (">=", "<=", "==", ">", "<")

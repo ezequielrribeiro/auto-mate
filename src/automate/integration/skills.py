@@ -67,7 +67,7 @@ def _skills_from_root(root: Path) -> dict[str, Path]:
     found: dict[str, Path] = {}
     if declared:
         for name in declared:
-            if not SKILL_NAME_RE.match(name):
+            if not (name.startswith("automate-") and SKILL_NAME_RE.match(name)):
                 continue
             folder = root / "skills" / name
             if (folder / "SKILL.md").is_file():
@@ -80,6 +80,7 @@ def _skills_from_root(root: Path) -> dict[str, Path]:
     for folder in sorted(skills_dir.iterdir()):
         if (
             folder.is_dir()
+            and folder.name.startswith("automate-")
             and SKILL_NAME_RE.match(folder.name)
             and (folder / "SKILL.md").is_file()
         ):

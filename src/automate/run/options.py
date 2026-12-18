@@ -33,6 +33,18 @@ class TaskOption:
         return None if self.default is _MISSING else self.default
 
     def coerce(self, value: Any) -> Any:
+        result = self._coerce_raw(value)
+        if self.choices:
+            items = result if isinstance(result, list) else [result]
+            for item in items:
+                if str(item) not in self.choices:
+                    raise ValueError(
+                        f"valor inválido para --{self.name}: {item!r} "
+                        f"(use {', '.join(self.choices)})"
+                    )
+        return result
+
+    def _coerce_raw(self, value: Any) -> Any:
         if self.type == "bool":
             if isinstance(value, bool):
                 return value
@@ -56,13 +68,7 @@ class TaskOption:
             if isinstance(value, (list, tuple)):
                 return [str(item) for item in value]
             return [part for part in str(value).split(",") if part != ""]
-        text = str(value)
-        if self.choices and text not in self.choices:
-            raise ValueError(
-                f"valor inválido para --{self.name}: {text!r} "
-                f"(use {', '.join(self.choices)})"
-            )
-        return text
+        return str(value)
 
 
 def _infer(value: Any) -> tuple[str, Any]:

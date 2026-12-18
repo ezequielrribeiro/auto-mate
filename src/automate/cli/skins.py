@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -109,6 +110,9 @@ def _config_skin() -> str | None:
     return value if isinstance(value, str) and value.strip() else None
 
 
+_SKIN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+
+
 def load_skin(
     name: str | None = None,
     *,
@@ -120,6 +124,11 @@ def load_skin(
     ).strip()
     if not selected:
         selected = DEFAULT_SKIN
+    if not _SKIN_ID_RE.match(selected):
+        raise SkinError(
+            f"nome de skin inválido: {selected!r} (use letras minúsculas, "
+            "dígitos, '-' e '_')"
+        )
 
     for folder in _extra_dirs(extra_dirs):
         candidate = _candidate(selected, folder)

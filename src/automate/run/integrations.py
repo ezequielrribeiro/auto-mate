@@ -14,11 +14,18 @@ from automate.run.api import cmd
 
 
 def _quote(value: Any) -> str:
+    """Cita um valor para ``CommandParser`` (shlex não-posix no Windows)."""
     text = str(value)
-    if " " not in text:
-        return text
     if os.name == "nt":
-        return '"' + text.replace('"', '\\"') + '"'
+        # O lexer do parser não entende `\"` como escape: aspas duplas dentro
+        # do valor quebrariam (ou injetariam) a linha — melhor recusar.
+        if '"' in text:
+            raise ValueError(
+                "valor com aspas duplas não é suportado em parâmetros do /mapper no Windows"
+            )
+        if not text or any(ch.isspace() for ch in text):
+            return f'"{text}"'
+        return text
     return shlex.quote(text)
 
 
@@ -30,7 +37,7 @@ def mapper_run(
     **params: Any,
 ) -> dict:
     """Executa ``/mapper run <task>`` com parâmetros tipados simples."""
-    parts = ["/mapper", "run", task]
+    parts = ["/mapper", "run", _quote(task)]
     if project:
         parts.extend(["--project", _quote(project)])
     for key, value in params.items():
