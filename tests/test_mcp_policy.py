@@ -113,11 +113,49 @@ def test_fixed_denials_cannot_be_released_by_config():
     assert classify("/dev", ["run", "watch", "default"], config).intent == "denied"
     assert classify("/dev", ["run", "--watch", "--task", "x"], config).intent == "denied"
     assert classify("/dev", ["run", "--watch-background", "--task", "x"], config).intent == "denied"
+    # Formas com `=valor` (aceitas pelo parser do /dev) também são bloqueadas.
+    assert classify("/dev", ["run", "--watch=true"], config).intent == "denied"
+    assert classify("/dev", ["run", "--watch=1", "--task", "x"], config).intent == "denied"
+    assert classify("/dev", ["run", "--no-watch=true"], config).intent == "denied"
+    assert classify("/dev", ["run", "--watch-background=true"], config).intent == "denied"
+    # Desligar explicitamente o watch não é bloqueio fixo (cai na classificação normal).
+    assert classify("/dev", ["run", "--watch=false", "--task", "x"], config).intent == "read"
+    assert classify("/dev", ["run", "--watch=false", "--task", "x"], {}).intent == "write"
+    assert classify("/dev", ["run", "--no-watch", "--task", "x"], {}).intent == "write"
+
+
+def test_dev_run_is_never_read():
+    # `run list` executa o runfile.py e `run --tasks` cai na task `default`.
+    assert classify("/dev", ["run", "list"], {}).intent == "write"
+    assert classify("/dev", ["run", "list", "--runfile", "x.py"], {}).intent == "write"
+    assert classify("/dev", ["run", "--tasks"], {}).intent == "write"
+    assert classify("/dev", ["run", "--task", "build"], {}).intent == "write"
+
+
+def test_playwright_run_and_global_options_resolve_effective_command():
+    # `run` e opções globais não podem esconder o comando efetivo da política.
+    assert classify("/playwright", ["run", "eval", "1"], {}).intent == "destructive"
+    assert classify("/playwright", ["run", "delete-data"], {}).intent == "destructive"
+    assert classify("/playwright", ["run", "cookie-list"], {}).intent == "denied"
+    assert classify("/playwright", ["run", "request", "0"], {}).intent == "denied"
+    assert classify("/playwright", ["run", "state-save"], {}).intent == "denied"
+    assert classify("/playwright", ["run", "run-code", "x"], {}).intent == "denied"
+    assert classify("/playwright", ["-s", "demo", "request", "0"], {}).intent == "denied"
+    assert classify("/playwright", ["-s", "demo", "run", "cookie-list"], {}).intent == "denied"
+    assert classify("/playwright", ["run", "goto", "https://example.com"], {}).intent == "write"
+    assert classify("/playwright", ["run", "snapshot"], {}).intent == "read"
+    assert classify("/playwright", ["run-code", "x"], {}).intent == "denied"
+    assert classify("/playwright", ["cookie-set", "a", "b"], {}).intent == "destructive"
+    assert classify("/playwright", ["route", "**/api"], {}).intent == "destructive"
+    # Config explícita continua podendo liberar o comando efetivo.
+    config = _cfg(commands={"/playwright": {"default": "write", "read_when": ["cookie-list"]}})
+    assert classify("/playwright", ["run", "cookie-list"], config).intent == "read"
 
 
 def test_config_commands_override_builtin():
     assert classify("/help", [], _cfg(commands={"/help": "write"})).intent == "write"
-    assert classify("/desktop", ["metrics"], _cfg(commands={"/help": "read"})).intent == "read"
+    assert classify("/desktop", ["metrics"], {}).intent == "denied"
+    assert classify("/desktop", ["metrics"], _cfg(commands={"/desktop": "read"})).intent == "read"
 
 
 def test_unknown_command_is_never_read():

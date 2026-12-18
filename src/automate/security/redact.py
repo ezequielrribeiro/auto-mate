@@ -66,16 +66,23 @@ def _as_tuple(value, default=()) -> tuple:
         return tuple(default)
     if isinstance(value, str):
         return tuple(item.strip() for item in value.split(",") if item.strip())
-    return tuple(str(item) for item in value)
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return tuple(str(item) for item in value)
+    # Escalar/objeto inesperado na config: usa o padrão (nunca derruba o redact).
+    return tuple(default)
 
 
 def _redact_node(config: dict | None):
     """``mcp.redact`` vence; ``policy.redact`` continua aceito (legado)."""
-    config = config or {}
-    node = (config.get("mcp") or {}).get("redact")
-    if node is not None:
-        return node
-    return (config.get("policy") or {}).get("redact")
+    if not isinstance(config, dict):
+        return None
+    mcp = config.get("mcp")
+    if isinstance(mcp, dict) and mcp.get("redact") is not None:
+        return mcp.get("redact")
+    policy = config.get("policy")
+    if isinstance(policy, dict):
+        return policy.get("redact")
+    return None
 
 
 def get_policy(config: dict | None) -> RedactPolicy:

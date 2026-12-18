@@ -86,14 +86,15 @@ BUILTIN = {
         "read_when": ["env list", "logs"],
     },
     "/dev": {
+        # `run list` carrega e executa o runfile.py (código Python arbitrário) e
+        # `run` executa tasks: nada disso é leitura.
         "default": "write",
-        "read_when": ["run list", "--tasks"],
         "denied_when": ["run watch"],
         "reason": "`watch` bloqueia até ser interrompido",
     },
     "/desktop": {
+        # `metrics` reescreve o arquivo JSON de métricas; não é leitura pura.
         "default": "denied",
-        "read_when": ["metrics"],
         "reason": f"abre janelas na área de trabalho; {_RELEASE_HINT}",
     },
     "/mapper": {
@@ -138,6 +139,9 @@ BUILTIN = {
             "localstorage-get",
             "sessionstorage-list",
             "sessionstorage-get",
+            "state-save",
+            "state-load",
+            "run-code",
         ],
         "destructive_when": [
             "eval",
@@ -146,8 +150,20 @@ BUILTIN = {
             "kill-all",
             "install",
             "install-browser",
+            "cookie-set",
+            "cookie-delete",
+            "cookie-clear",
+            "localstorage-set",
+            "localstorage-delete",
+            "localstorage-clear",
+            "sessionstorage-set",
+            "sessionstorage-delete",
+            "sessionstorage-clear",
+            "route",
+            "unroute",
+            "network-state-set",
         ],
-        "reason": "eval executa JS na página; cookies, storage e requests expõem credenciais; libere por mcp.commands",
+        "reason": "eval/run-code executam JS/código; cookies, storage e requests expõem credenciais; libere por mcp.commands",
     },
     "/rag": {
         "default": "write",
@@ -183,6 +199,60 @@ def _norm(name: str) -> str:
     return "/" + str(name or "").strip().lstrip("/").lower()
 
 
+# Opções globais do playwright-cli que consomem o token seguinte.
+_PLAYWRIGHT_VALUE_OPTIONS = ("-s", "--session", "--config")
+
+
+def _bool_value(text: str) -> bool:
+    return str(text).strip().lower() not in ("0", "false", "no", "off", "n", "")
+
+
+def _flag_on(tokens: list[str], name: str) -> bool:
+    """A flag ``--name`` está ligada em ``tokens``?
+
+    Aceita ``--name``, ``--name=valor``, ``--no-name`` e ``--no-name=valor``.
+    Espelha o parser dos packs (``--flag=false`` desliga; ``--no-flag=true``
+    também liga, porque o ``=valor`` prevalece sobre o prefixo ``no-``).
+    """
+    wanted = name.lower()
+    for token in tokens:
+        if not token.startswith("--"):
+            continue
+        flag, sep, value = token[2:].partition("=")
+        negative = flag.startswith("no-")
+        if negative:
+            flag = flag[3:]
+        if flag != wanted:
+            continue
+        on = _bool_value(value) if sep else not negative
+        if on:
+            return True
+    return False
+
+
+def _playwright_args(args: list[str] | None) -> list[str]:
+    """Argumentos efetivos do playwright: pula ``run`` e opções globais.
+
+    ``/playwright run eval x``, ``/playwright -s demo eval x`` e
+    ``/playwright eval x`` classificam igual (pelo comando ``eval``).
+    """
+    raw = list(args or [])
+    index = 0
+    while index < len(raw):
+        token = str(raw[index]).lower()
+        if token in ("run", "--"):
+            index += 1
+            continue
+        if token in _PLAYWRIGHT_VALUE_OPTIONS:
+            index += 2
+            continue
+        if token.startswith("-"):
+            index += 1
+            continue
+        return [token, *raw[index + 1 :]]
+    return raw
+
+
 def _fixed_denial(key: str, args: list[str] | None = None) -> str | None:
     lowered = [str(arg).lower() for arg in (args or [])]
     if key == "/docker" and lowered[:1] == ["shell"]:
@@ -190,7 +260,7 @@ def _fixed_denial(key: str, args: list[str] | None = None) -> str | None:
     if key == "/dev" and lowered[:1] == ["run"]:
         if len(lowered) >= 2 and lowered[1] == "watch":
             return FIXED_REASONS["dev-watch"]
-        if any(token == "--watch" or token.startswith("--watch-") for token in lowered):
+        if _flag_on(lowered, "watch") or _flag_on(lowered, "watch-background"):
             return FIXED_REASONS["dev-watch"]
     if key == "/watcher":
         if lowered[:1] == ["run"]:
@@ -349,7 +419,10 @@ def classify(name: str, args: list[str], config: dict | None = None) -> Classifi
 
     spec, source = _lookup(key, config or {})
     if spec is not None:
-        return _resolve(spec, list(args or []), source)
+        argv = list(args or [])
+        if key == "/playwright":
+            argv = _playwright_args(argv)
+        return _resolve(spec, argv, source)
 
     return Classification(
         settings(config)["default_intent"], "comando sem classificação", "padrão"

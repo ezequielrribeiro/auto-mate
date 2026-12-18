@@ -352,17 +352,28 @@ def _resolve_cwd(settings: dict) -> tuple[str | None, str | None]:
 def _apply_redact(text: str, config: dict) -> str:
     try:
         from automate.security import redact
-
+    except Exception as exc:  # noqa: BLE001 - sem redact, não vaza a saída
+        _log(f"redact indisponível: {exc!r}")
+        return "[saída omitida: módulo de redact indisponível]"
+    try:
         policy_node = redact.get_policy(config)
+    except Exception as exc:  # noqa: BLE001 - config inválida: aplica padrão
+        _log(f"política de redact inválida: {exc!r}")
+        policy_node = redact.RedactPolicy()
+    try:
         if not redact.applies(policy_node, "mcp"):
             return text
         safe, stats = redact.redact_text(text, policy_node)
         if stats:
             safe += f"\n\n[redact: {redact.format_stats(stats)}]"
         return safe
-    except Exception as exc:  # noqa: BLE001 - redact nunca derruba a chamada
-        _log(f"redact indisponível: {exc!r}")
-        return text
+    except Exception as exc:  # noqa: BLE001 - falha fechada: nunca devolve cru
+        _log(f"redact falhou: {exc!r}")
+        try:
+            safe, _stats = redact.redact_text(text, redact.RedactPolicy())
+            return safe + "\n\n[redact: política padrão aplicada após erro]"
+        except Exception:  # noqa: BLE001
+            return "[saída omitida: falha ao aplicar redact]"
 
 
 def _log_call(config: dict, line: str, intent: str, is_error: bool, size: int) -> None:
