@@ -147,6 +147,10 @@ def test_playwright_run_and_global_options_resolve_effective_command():
     assert classify("/playwright", ["run-code", "x"], {}).intent == "denied"
     assert classify("/playwright", ["cookie-set", "a", "b"], {}).intent == "destructive"
     assert classify("/playwright", ["route", "**/api"], {}).intent == "destructive"
+    # `--filename` grava arquivo: comando "read" vira write.
+    assert classify("/playwright", ["snapshot", "--filename", "x.yml"], {}).intent == "write"
+    assert classify("/playwright", ["find", "x", "--filename=y.txt"], {}).intent == "write"
+    assert classify("/playwright", ["run", "snapshot", "--filename=x.yml"], {}).intent == "write"
     # Config explícita continua podendo liberar o comando efetivo.
     config = _cfg(commands={"/playwright": {"default": "write", "read_when": ["cookie-list"]}})
     assert classify("/playwright", ["run", "cookie-list"], config).intent == "read"

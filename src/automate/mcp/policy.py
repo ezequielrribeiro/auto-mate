@@ -253,6 +253,15 @@ def _playwright_args(args: list[str] | None) -> list[str]:
     return raw
 
 
+def _playwright_writes_file(args: list[str]) -> bool:
+    """``--filename`` (ou ``--filename=...``) grava arquivo no comando."""
+    for token in args:
+        text = str(token).lower()
+        if text == "--filename" or text.startswith("--filename="):
+            return True
+    return False
+
+
 def _fixed_denial(key: str, args: list[str] | None = None) -> str | None:
     lowered = [str(arg).lower() for arg in (args or [])]
     if key == "/docker" and lowered[:1] == ["shell"]:
@@ -422,6 +431,14 @@ def classify(name: str, args: list[str], config: dict | None = None) -> Classifi
         argv = list(args or [])
         if key == "/playwright":
             argv = _playwright_args(argv)
+            decision = _resolve(spec, argv, source)
+            if decision.intent == "read" and _playwright_writes_file(argv):
+                return Classification(
+                    "write",
+                    "gera arquivo (--filename); exige permissão de escrita",
+                    source,
+                )
+            return decision
         return _resolve(spec, argv, source)
 
     return Classification(
