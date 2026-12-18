@@ -387,3 +387,61 @@ def test_install_falha_e_remove_store_quando_deps_falha(home, tmp_path, monkeypa
     assert ok is False
     assert "sem rede" in data["error"]
     assert not (paths.packs_store_dir() / "demo").exists()
+
+
+def test_install_archive_with_invalid_pack_json_is_a_handled_error(home, tmp_path, capsys):
+    import zipfile
+
+    bad = tmp_path / "quebrado.matepack"
+    with zipfile.ZipFile(bad, "w") as zipped:
+        zipped.writestr("pack.json", "{nao e json")
+
+    ok, data = handlers.install(None, {"ref": str(bad)})
+
+    assert ok is False
+    assert "pack.json inválido" in data["error"]
+    assert not (paths.packs_store_dir() / "quebrado").exists()
+
+
+def test_uv_install_update_returns_existing_pack_for_expected(home, tmp_path, monkeypatch):
+    archive = build_archive(tmp_path)
+    assert handlers.install(None, {"ref": str(archive)})[0] is True
+
+    monkeypatch.setattr(handlers.uv, "pip_install", lambda *a, **k: None)
+
+    entry = handlers._uv_install(
+        "git+https://example.com/demo.git",
+        no_deps=True,
+        offline=False,
+        expected="demo",
+        force=True,
+    )
+
+    assert entry.command == "demo"
+
+
+def test_uninstall_entrypoint_removes_the_pip_dist(home, monkeypatch):
+    from automate.packs.manifest import PackManifest, SubCommand
+    from automate.plugins import PackEntry, PackMeta
+
+    calls = []
+    monkeypatch.setattr(
+        handlers.uv, "pip_uninstall", lambda python, dist: calls.append(dist)
+    )
+    manifest = PackManifest(
+        COMMAND="demo",
+        DESCRIPTION="x",
+        SUBS={"run": SubCommand("[x]", "modulo:funcao", passthrough=True)},
+    )
+    entry = PackEntry(
+        id="demo",
+        manifest=manifest,
+        origin="entrypoint",
+        source="demo-dist==1.0.0",
+        version="1.0.0",
+        meta=PackMeta(command="demo", package="demo_pkg"),
+    )
+
+    handlers._uninstall_entrypoint(entry)
+
+    assert calls == ["demo-dist"]

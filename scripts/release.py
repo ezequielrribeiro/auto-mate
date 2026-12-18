@@ -59,6 +59,7 @@ def build_manifest(dest: Path) -> Path:
         "version": __version__,
         "python": PYTHON_PIN,
         "installer": "install.ps1",
+        "installer_sha256": _sha256(installer) if installer.is_file() else "",
         "core": {
             "wheel": wheel.name,
             "sha256": _sha256(wheel),

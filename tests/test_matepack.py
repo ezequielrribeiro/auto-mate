@@ -52,6 +52,19 @@ def test_build_archive_has_store_layout(tmp_path):
     assert not any("__pycache__" in name for name in names)
 
 
+def test_build_inside_path_with_build_dist_vendor(tmp_path):
+    base = tmp_path / "build" / "dist" / "vendor"
+    base.mkdir(parents=True)
+    pack = _write_pack(base, "demo2")
+
+    archive = matepack.build(pack, tmp_path / "demo2.matepack")
+
+    with zipfile.ZipFile(archive) as zipped:
+        names = zipped.namelist()
+    assert "automate_pack_demo2/pack.py" in names
+    assert "automate_pack_demo2/__init__.py" in names
+
+
 def test_archive_installs_into_the_store(tmp_path, monkeypatch):
     monkeypatch.setenv("AUTOMATE_HOME", str(tmp_path / "home"))
     monkeypatch.delenv("AUTOMATE_PACKS", raising=False)

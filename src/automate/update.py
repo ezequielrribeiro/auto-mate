@@ -15,10 +15,12 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -50,6 +52,31 @@ def _is_url(value: str) -> bool:
     return value.startswith(("http://", "https://"))
 
 
+def _safe_name(name: str) -> str:
+    """Nome de artefato do manifesto: só nome simples, sem caminho."""
+    text = str(name or "")
+    if (
+        not text
+        or text in (".", "..")
+        or len(text) > 160
+        or any(ch in text for ch in ('/', "\\", ":", "\x00"))
+        or text != text.strip()
+    ):
+        raise UpdateError(f"nome de artefato inválido no manifesto: {name!r}")
+    return text
+
+
+def _safe_component(value: str, fallback: str = "latest") -> str:
+    """Componente de caminho seguro para versão (``updates/<versão>``, logs)."""
+    text = re.sub(r"[^0-9A-Za-z._-]+", "_", str(value or "")).strip("._-")
+    return text or fallback
+
+
+def _require_https(url: str, *, label: str) -> None:
+    if _is_url(url) and not url.lower().startswith("https://"):
+        raise UpdateError(f"{label} precisa usar HTTPS: {url}")
+
+
 def _manifest_base(source: str) -> str:
     if _is_url(source):
         return source.rsplit("/", 1)[0]
@@ -58,6 +85,7 @@ def _manifest_base(source: str) -> str:
 
 
 def _read_manifest(source: str, *, label: str = "manifesto") -> tuple[dict, str]:
+    _require_https(source, label=label)
     base = _manifest_base(source)
     if _is_url(source):
         try:
@@ -106,9 +134,11 @@ def load_packs_manifest(
 
 
 def _download(name: str, base: str, dest: Path) -> Path:
+    name = _safe_name(name)
+    _require_https(base, label="origem dos artefatos")
     dest.parent.mkdir(parents=True, exist_ok=True)
     if _is_url(base):
-        url = base.rstrip("/") + "/" + name
+        url = base.rstrip("/") + "/" + urllib.parse.quote(name)
         try:
             with urllib.request.urlopen(url, timeout=120) as response:
                 dest.write_bytes(response.read())
@@ -126,19 +156,19 @@ def _artifact(entry: dict, key: str) -> tuple[str, str]:
     name = str(entry.get(key) or "")
     if not name:
         raise UpdateError(f"manifesto sem {key}")
-    return name, str(entry.get("sha256") or "")
+    return _safe_name(name), str(entry.get("sha256") or "")
 
 
 def _verify(path: Path, expected: str) -> None:
     if not expected:
-        return
+        raise UpdateError(f"manifesto sem sha256 para {path.name}")
     actual = _sha256(path)
     if actual.lower() != expected.lower():
         raise UpdateError(f"hash inválido para {path.name}: {actual}")
 
 
 def _update_folder(version_name: str) -> Path:
-    folder = paths.state_dir() / "updates" / version_name
+    folder = paths.state_dir() / "updates" / _safe_component(version_name)
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 
@@ -429,11 +459,16 @@ def _windows_delegate(
     encerra os servidores MCP que estejam travando o ambiente do uv tool.
     """
     folder, _wheel = _download_core(manifest, base)
-    installer_name = str(manifest.get("installer") or "install.ps1")
+    installer_name = _safe_name(str(manifest.get("installer") or "install.ps1"))
     installer = _download(installer_name, base, folder / installer_name)
+    expected_installer = str(manifest.get("installer_sha256") or "")
+    if expected_installer:
+        _verify(installer, expected_installer)
+    elif _is_url(base):
+        raise UpdateError("manifesto sem installer_sha256 para o instalador")
     updates = paths.state_dir() / "updates"
     updates.mkdir(parents=True, exist_ok=True)
-    version_name = str(manifest.get("version") or "latest")
+    version_name = _safe_component(str(manifest.get("version") or "latest"))
     log = updates / f"update-{version_name}.log"
     pid_file = updates / f"update-{version_name}.pid"
     command = _delegate_command(
@@ -493,7 +528,12 @@ def _rollback(dry_run: bool = False) -> int:
     manifest_path = previous / "release.json"
     if not manifest_path.is_file():
         raise UpdateError("nenhuma versão anterior guardada")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise UpdateError(f"release.json anterior inválido: {exc}") from exc
+    if not isinstance(manifest, dict):
+        raise UpdateError("release.json anterior inválido: esperado um objeto JSON")
     if dry_run:
         print(f"reverteria para {manifest.get('version')}")
         return 0

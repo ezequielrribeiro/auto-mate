@@ -289,3 +289,53 @@ def test_create_no_window_child_executes(tmp_path):
     while time.monotonic() < deadline and not marker.exists():
         time.sleep(0.2)
     assert marker.exists(), log_path.read_text(encoding="utf-8", errors="replace")
+
+
+# ---------------------------------------------------------------------------
+# Integridade e nomes de artefatos (hardening)
+# ---------------------------------------------------------------------------
+def test_download_requires_sha256(tmp_path):
+    manifest = _manifest(tmp_path)
+    data, base = update.load_manifest(str(manifest))
+    data["core"]["sha256"] = ""
+    with pytest.raises(update.UpdateError, match="sem sha256"):
+        update._download_core(data, base)
+
+
+def test_manifest_rejects_path_traversal_names(tmp_path):
+    manifest = _manifest(tmp_path)
+    data, base = update.load_manifest(str(manifest))
+    entry = dict(data["packs"]["demo"], file="../fora.matepack")
+    with pytest.raises(update.UpdateError, match="inválido"):
+        update.download_pack(entry, base, tmp_path)
+
+
+def test_update_folder_sanitizes_version(tmp_path, monkeypatch):
+    monkeypatch.setattr(update.paths, "state_dir", lambda: tmp_path)
+    folder = update._update_folder("../../fora")
+    assert folder.parent == tmp_path / "updates"
+    assert ".." not in folder.name
+
+
+def test_http_manifest_is_rejected():
+    with pytest.raises(update.UpdateError, match="HTTPS"):
+        update._read_manifest("http://example.com/release.json")
+
+
+def test_windows_delegate_requires_installer_hash_for_url(tmp_path, monkeypatch):
+    folder = tmp_path / "upd"
+    folder.mkdir()
+    installer = folder / "install.ps1"
+    installer.write_text("# probe", encoding="utf-8")
+    monkeypatch.setattr(
+        update, "_download_core", lambda manifest, base: (folder, folder / "x.whl")
+    )
+    monkeypatch.setattr(update, "_download", lambda name, base, dest: installer)
+
+    with pytest.raises(update.UpdateError, match="installer_sha256"):
+        update._windows_delegate(
+            {"version": "9.9.9", "installer": "install.ps1"},
+            "https://example.com/dl",
+            core=True,
+            packs=False,
+        )

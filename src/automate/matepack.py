@@ -18,12 +18,21 @@ META_FILE = "automate-pack.json"
 SKIP_PARTS = {"__pycache__", "build", "dist", ".venv", "vendor", ".pytest_cache"}
 
 
-def _skip(path: Path) -> bool:
-    if SKIP_PARTS & set(path.parts):
-        return True
+def _skip(path: Path, base: Path) -> bool:
+    """Ignora lixo de build usando só as partes *relativas* a ``base``.
+
+    O caminho absoluto do checkout pode conter ``build``/``dist``/``vendor``
+    (ex.: ``C:\\ci\\build\\pack``) e não pode descartar o pack inteiro.
+    """
     if path.suffix in (".pyc", ".pyo"):
         return True
-    return any(part.endswith((".egg-info", ".dist-info")) for part in path.parts)
+    try:
+        parts = path.relative_to(base).parts
+    except ValueError:
+        parts = path.parts
+    if SKIP_PARTS & set(parts):
+        return True
+    return any(part.endswith((".egg-info", ".dist-info")) for part in parts)
 
 
 def build(source_dir: str | Path, out_path: str | Path | None = None) -> Path:
@@ -55,7 +64,7 @@ def build(source_dir: str | Path, out_path: str | Path | None = None) -> Path:
             json.dumps(meta, indent=2, ensure_ascii=False) + "\n",
         )
         for path in sorted(root.rglob("*")):
-            if not path.is_file() or _skip(path):
+            if not path.is_file() or _skip(path, root):
                 continue
             archive.write(path, path.relative_to(root).as_posix())
         # Arquivos de apoio na raiz do pack (requirements.txt, install.ps1,
@@ -71,7 +80,7 @@ def build(source_dir: str | Path, out_path: str | Path | None = None) -> Path:
         skills_dir = source / "skills"
         if skills_dir.is_dir():
             for path in sorted(skills_dir.rglob("*")):
-                if not path.is_file() or _skip(path):
+                if not path.is_file() or _skip(path, source):
                     continue
                 archive.write(path, path.relative_to(source).as_posix())
 

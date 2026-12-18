@@ -66,7 +66,8 @@ def run(argv: list[str] | None = None) -> int:
 
     legacy_base = repo / paths.CONFIG_NAME
     if legacy_base.is_file() and legacy_base.resolve() != target.resolve():
-        merged = merge(_read(target), _read(legacy_base))
+        # O estado atual vence: o legado só preenche o que ainda não existe.
+        merged = merge(_read(legacy_base), _read(target))
         if not args.dry_run:
             _write(target, merged)
         actions.append(f"config antiga mesclada: {legacy_base}")
@@ -80,7 +81,7 @@ def run(argv: list[str] | None = None) -> int:
                 shutil.copy2(legacy_local, dest)
             actions.append(f"overlay: {legacy_local} -> {dest}")
         elif args.force:
-            merged = merge(_read(dest), _read(legacy_local))
+            merged = merge(_read(legacy_local), _read(dest))
             if not args.dry_run:
                 _write(dest, merged)
             actions.append(f"overlay mesclado: {legacy_local}")

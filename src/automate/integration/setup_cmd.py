@@ -56,22 +56,26 @@ def setup(argv: list[str]) -> int:
     results = []
     for agent in agents:
         item = {}
-        if not args.no_skill:
-            item["skill"] = install_skill(
-                agent,
-                scope=args.scope,
-                root=args.root,
-                force=args.force,
-                dry_run=args.dry_run,
-            )
-        if args.mcp != "off":
-            item["mcp"] = mcp_config.configure(
-                agent,
-                mode=args.mcp,
-                scope=args.scope,
-                root=args.root,
-                dry_run=args.dry_run,
-            )
+        try:
+            if not args.no_skill:
+                item["skill"] = install_skill(
+                    agent,
+                    scope=args.scope,
+                    root=args.root,
+                    force=args.force,
+                    dry_run=args.dry_run,
+                )
+            if args.mcp != "off":
+                item["mcp"] = mcp_config.configure(
+                    agent,
+                    mode=args.mcp,
+                    scope=args.scope,
+                    root=args.root,
+                    dry_run=args.dry_run,
+                )
+        except mcp_config.JsoncError as exc:
+            print(f"[red]{exc}[/red]")
+            return 1
         results.append(item)
 
     for item in results:
@@ -197,21 +201,25 @@ def mcp(argv: list[str]) -> int:
         print("[red]nenhum agente encontrado[/red]")
         return 1
     for agent in agents:
-        if args.action == "remove":
-            result = mcp_config.remove(
-                agent,
-                scope=args.scope,
-                root=args.root,
-                dry_run=args.dry_run,
-            )
-        else:
-            result = mcp_config.configure(
-                agent,
-                mode=args.mode,
-                scope=args.scope,
-                root=args.root,
-                dry_run=args.dry_run,
-            )
+        try:
+            if args.action == "remove":
+                result = mcp_config.remove(
+                    agent,
+                    scope=args.scope,
+                    root=args.root,
+                    dry_run=args.dry_run,
+                )
+            else:
+                result = mcp_config.configure(
+                    agent,
+                    mode=args.mode,
+                    scope=args.scope,
+                    root=args.root,
+                    dry_run=args.dry_run,
+                )
+        except mcp_config.JsoncError as exc:
+            print(f"[red]{exc}[/red]")
+            return 1
         print(f"  {result['agent']}: {result['action']} -> {result['path']}")
     return 0
 

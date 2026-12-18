@@ -145,7 +145,12 @@ def _replace_dir(dest: Path, *, force: bool, writer) -> None:
 
 
 def _confirm(command: str) -> PackEntry:
-    for entry in discover_packs():
+    entries = discover_packs()
+    try:
+        check_duplicates(entries)
+    except ValueError as exc:
+        raise PackMetaError(str(exc)) from exc
+    for entry in entries:
         if entry.command == command:
             return entry
     raise PackMetaError(f"/{command} não apareceu na descoberta após instalar")
@@ -182,7 +187,11 @@ def _install_archive(path: Path, *, force: bool) -> PackEntry:
         with zipfile.ZipFile(path) as archive:
             if "pack.json" not in archive.namelist():
                 raise PackMetaError(f"{path.name} não tem pack.json na raiz")
-            meta = PackMeta.from_mapping(json.loads(archive.read("pack.json")))
+            try:
+                payload = json.loads(archive.read("pack.json"))
+            except ValueError as exc:
+                raise PackMetaError(f"{path.name}: pack.json inválido ({exc})") from exc
+            meta = PackMeta.from_mapping(payload)
             dest = paths.packs_store_dir() / meta.command
             _replace_dir(
                 dest, force=force, writer=lambda tmp: archive.extractall(tmp)
@@ -231,8 +240,29 @@ def _install_source(src: Path, *, force: bool) -> PackEntry:
     return _confirm(meta.command)
 
 
-def _uv_install(ref: str, *, no_deps: bool, offline: bool) -> PackEntry:
-    before = {entry.command for entry in discover_packs()}
+def _uninstall_entrypoint(entry: PackEntry) -> None:
+    """Remove a distribuição pip de um pack ``entrypoint`` (troca de origem)."""
+    dist = (entry.source or "").split("==")[0].strip()
+    if not dist:
+        raise PackMetaError(f"não sei qual dist desinstalar para /{entry.command}")
+    try:
+        uv.pip_uninstall(sys.executable, dist)
+    except uv.UvError as exc:
+        raise PackMetaError(str(exc)[-800:]) from exc
+    if entry.meta:
+        _purge_modules(entry.meta.package)
+    importlib_invalidate()
+
+
+def _uv_install(
+    ref: str,
+    *,
+    no_deps: bool,
+    offline: bool,
+    expected: str | None = None,
+    force: bool = False,
+) -> PackEntry:
+    before = {entry.command: entry.version for entry in discover_packs()}
     try:
         uv.pip_install(
             sys.executable,
@@ -244,10 +274,29 @@ def _uv_install(ref: str, *, no_deps: bool, offline: bool) -> PackEntry:
         raise PackMetaError(str(exc)[-800:]) from exc
 
     importlib_invalidate()
-    new = [entry for entry in discover_packs() if entry.command not in before]
-    if not new:
-        raise PackMetaError("uv instalou, mas nenhum pack novo foi descoberto")
-    return new[0]
+    entries = discover_packs()
+    new = [entry for entry in entries if entry.command not in before]
+    if new:
+        return new[0]
+    # Reinstalação/atualização de pack já conhecido (update/--force): o comando
+    # já estava em `before`, então procuramos pelo alvo esperado ou pela versão
+    # que mudou.
+    if expected:
+        for entry in entries:
+            if entry.command == expected:
+                return entry
+        raise PackMetaError(
+            f"uv instalou {ref}, mas /{expected} não apareceu na descoberta"
+        )
+    if force:
+        changed = [
+            entry
+            for entry in entries
+            if before.get(entry.command) != entry.version
+        ]
+        if len(changed) == 1:
+            return changed[0]
+    raise PackMetaError("uv instalou, mas nenhum pack novo foi descoberto")
 
 
 def importlib_invalidate() -> None:
@@ -257,7 +306,12 @@ def importlib_invalidate() -> None:
 
 
 def _install_ref(
-    ref: str, *, force: bool = False, no_deps: bool = False, offline: bool = False
+    ref: str,
+    *,
+    force: bool = False,
+    no_deps: bool = False,
+    offline: bool = False,
+    expected: str | None = None,
 ) -> PackEntry:
     path = Path(ref).expanduser()
     if path.is_file() and path.suffix == ".matepack":
@@ -265,9 +319,13 @@ def _install_ref(
     if path.is_dir() and (path / "automate-pack.json").is_file():
         return _install_source(path, force=force)
     if path.is_file() and path.suffix in (".whl", ".tar.gz"):
-        return _uv_install(str(path), no_deps=no_deps, offline=offline)
+        return _uv_install(
+            str(path), no_deps=no_deps, offline=offline, expected=expected, force=force
+        )
     if ref.startswith(("git+", "http://", "https://")):
-        return _uv_install(ref, no_deps=no_deps, offline=offline)
+        return _uv_install(
+            ref, no_deps=no_deps, offline=offline, expected=expected, force=force
+        )
     raise PackMetaError(f"referência não reconhecida: {ref}")
 
 
@@ -425,10 +483,16 @@ def update(pack, parsed):
                 artifact = update_cmd.download_pack(
                     manifest_entry, packs_base, download_dir
                 )
+                if entry.origin == _ENTRYPOINT:
+                    # O .matepack vai para o store: remove a dist pip antes para
+                    # não deixar dois packs com o mesmo comando (check_duplicates).
+                    _uninstall_entrypoint(entry)
                 refreshed = _install_ref(str(artifact), force=True)
                 ref = f"release:{entry.command}"
             elif recorded and not recorded.startswith("release:"):
-                refreshed = _install_ref(recorded, force=True)
+                refreshed = _install_ref(
+                    recorded, force=True, expected=entry.command
+                )
                 ref = recorded
             else:
                 reason = manifest_error or (

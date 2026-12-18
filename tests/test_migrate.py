@@ -63,3 +63,31 @@ def test_migrate_dry_run_nao_escreve(tmp_path, monkeypatch):
     assert migrate.run(["--repo", str(repo), "--dry-run", "--quiet"]) == 0
 
     assert not (home / "automate.json").exists()
+
+
+def test_migrate_nao_sobrescreve_estado_atual_com_legado(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    monkeypatch.setenv("AUTOMATE_HOME", str(home))
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "automate.json").write_text(
+        json.dumps(
+            {
+                "ui": {"skin": "legado"},
+                "docker": {"environments": {"dev": "C:/dev.yml"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert migrate.run(["--repo", str(repo), "--quiet"]) == 0
+
+    target = home / "automate.json"
+    data = json.loads(target.read_text(encoding="utf-8"))
+    data["ui"] = {"skin": "atual"}
+    target.write_text(json.dumps(data), encoding="utf-8")
+
+    assert migrate.run(["--repo", str(repo), "--quiet"]) == 0
+
+    again = json.loads(target.read_text(encoding="utf-8"))
+    assert again["ui"]["skin"] == "atual"
+    assert again["docker"]["environments"] == {"dev": "C:/dev.yml"}

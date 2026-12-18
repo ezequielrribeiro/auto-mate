@@ -130,3 +130,58 @@ def test_skill_source_has_pack_reference():
     source = skill_source()
     assert (source / "SKILL.md").is_file()
     assert (source / "references" / "pack-development.md").is_file()
+
+
+def test_mcp_config_preserves_jsonc_comments_and_trailing_commas(tmp_path, monkeypatch):
+    home = _home(tmp_path, monkeypatch)
+    cfg_dir = home / ".config" / "opencode"
+    cfg_dir.mkdir(parents=True)
+    path = cfg_dir / "opencode.jsonc"
+    path.write_text(
+        '{\n'
+        '  // comentario do usuario\n'
+        '  "model": "x/y",\n'
+        '  "mcp": {"servers": {"outro": {"type": "local",},},},\n'
+        '}\n',
+        encoding="utf-8",
+    )
+
+    result = mcp_config.configure("opencode", mode="lite", scope="user")
+
+    assert result["action"] == "write"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["model"] == "x/y"
+    assert "outro" in data["mcp"]["servers"]
+    assert "automate" in data["mcp"]["servers"]
+
+
+def test_mcp_config_does_not_clobber_invalid_json(tmp_path, monkeypatch):
+    home = _home(tmp_path, monkeypatch)
+    cfg_dir = home / ".config" / "opencode"
+    cfg_dir.mkdir(parents=True)
+    path = cfg_dir / "opencode.jsonc"
+    broken = '{"model": "x", '
+    path.write_text(broken, encoding="utf-8")
+
+    try:
+        mcp_config.configure("opencode", mode="lite", scope="user")
+    except mcp_config.JsoncError:
+        pass
+    else:  # pragma: no cover
+        raise AssertionError("deveria falhar sem alterar o arquivo")
+
+    assert path.read_text(encoding="utf-8") == broken
+
+
+def test_mcp_config_repairs_non_dict_nodes(tmp_path, monkeypatch):
+    home = _home(tmp_path, monkeypatch)
+    cfg_dir = home / ".config" / "opencode"
+    cfg_dir.mkdir(parents=True)
+    path = cfg_dir / "opencode.jsonc"
+    path.write_text('{"mcp": null, "theme": "dark"}', encoding="utf-8")
+
+    mcp_config.configure("opencode", mode="lite", scope="user")
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["theme"] == "dark"
+    assert "automate" in data["mcp"]["servers"]

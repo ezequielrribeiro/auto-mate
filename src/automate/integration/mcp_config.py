@@ -14,13 +14,18 @@ from automate.integration.agents import Agent, get_agent
 SERVER = "automate"
 
 
+class JsoncError(ValueError):
+    """JSON/JSONC existente que não pôde ser lido com segurança."""
+
+
 def _strip_jsonc(text: str) -> str:
-    """Remove comentários ``//`` e ``/* */`` fora de strings."""
+    """Remove comentários ``//``/``/* */`` e vírgulas finais (JSONC) fora de strings."""
     out: list[str] = []
     i = 0
+    length = len(text)
     in_string = False
     escape = False
-    while i < len(text):
+    while i < length:
         char = text[i]
         if in_string:
             out.append(char)
@@ -37,18 +42,26 @@ def _strip_jsonc(text: str) -> str:
             out.append(char)
             i += 1
             continue
-        if char == "/" and i + 1 < len(text):
+        if char == "/" and i + 1 < length:
             nxt = text[i + 1]
             if nxt == "/":
                 i += 2
-                while i < len(text) and text[i] not in "\r\n":
+                while i < length and text[i] not in "\r\n":
                     i += 1
                 continue
             if nxt == "*":
                 i += 2
-                while i + 1 < len(text) and text[i : i + 2] != "*/":
+                while i + 1 < length and text[i : i + 2] != "*/":
                     i += 1
                 i += 2
+                continue
+        if char == ",":
+            j = i + 1
+            while j < length and text[j] in " \t\r\n":
+                j += 1
+            if j < length and text[j] in "}]":
+                # Vírgula final do JSONC: descarta (nunca sobrescreve config alheia).
+                i += 1
                 continue
         out.append(char)
         i += 1
@@ -56,13 +69,26 @@ def _strip_jsonc(text: str) -> str:
 
 
 def _read_jsonc(path: Path) -> dict:
+    """Lê JSON/JSONC; arquivo ausente vira ``{}``, arquivo inválido levanta erro.
+
+    Nunca devolve ``{}`` para um arquivo existente que falhou no parse: quem
+    chama poderia sobrescrever a configuração do usuário com um objeto vazio.
+    """
     if not path.is_file():
         return {}
     try:
-        data = json.loads(_strip_jsonc(path.read_text(encoding="utf-8")))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+        raw = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise JsoncError(f"não foi possível ler {path}: {exc}") from exc
+    try:
+        data = json.loads(_strip_jsonc(raw))
+    except ValueError as exc:
+        raise JsoncError(
+            f"{path} não é um JSON/JSONC válido ({exc}); arquivo não foi alterado"
+        ) from exc
+    if not isinstance(data, dict):
+        raise JsoncError(f"{path}: esperado um objeto JSON; arquivo não foi alterado")
+    return data
 
 
 def _write_json(path: Path, data: dict, *, dry_run: bool) -> None:
@@ -91,10 +117,18 @@ def _opencode_path(scope: str, root: str | Path | None) -> Path:
     return base / "opencode.json"
 
 
+def _child_dict(parent: dict, key: str) -> dict:
+    node = parent.get(key)
+    if not isinstance(node, dict):
+        node = {}
+        parent[key] = node
+    return node
+
+
 def _configure_opencode(agent: Agent, command: list[str], scope: str, root, dry_run):
     path = _opencode_path(scope, root)
     data = _read_jsonc(path)
-    servers = data.setdefault("mcp", {}).setdefault("servers", {})
+    servers = _child_dict(_child_dict(data, "mcp"), "servers")
     servers[SERVER] = {"type": "local", "command": command, "enabled": True}
     _write_json(path, data, dry_run=dry_run)
     return {"agent": agent.id, "path": str(path), "action": "write"}
@@ -107,7 +141,7 @@ def _configure_claude(agent: Agent, command: list[str], scope: str, root, dry_ru
         else Path(os.path.expanduser("~/.claude.json"))
     )
     data = _read_jsonc(path)
-    servers = data.setdefault("mcpServers", {})
+    servers = _child_dict(data, "mcpServers")
     servers[SERVER] = {"command": command[0], "args": command[1:]}
     _write_json(path, data, dry_run=dry_run)
     return {"agent": agent.id, "path": str(path), "action": "write"}
@@ -146,7 +180,7 @@ def _configure_omp(agent: Agent, command: list[str], scope: str, root, dry_run):
         else Path(os.path.expanduser("~/.omp/agent/mcp.json"))
     )
     data = _read_jsonc(path)
-    servers = data.setdefault("mcpServers", {})
+    servers = _child_dict(data, "mcpServers")
     servers[SERVER] = {"type": "stdio", "command": command[0], "args": command[1:]}
     _write_json(path, data, dry_run=dry_run)
     return {"agent": agent.id, "path": str(path), "action": "write"}
@@ -263,4 +297,4 @@ def remove(
     return _REMOVERS[target.id](target, scope, root, dry_run)
 
 
-__all__ = ["SERVER", "configure", "remove"]
+__all__ = ["JsoncError", "SERVER", "configure", "remove"]
