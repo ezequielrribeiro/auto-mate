@@ -189,3 +189,18 @@ def test_broken_store_pack_is_an_actionable_error(home):
 
     with pytest.raises(PackLoadError, match="nao_existe"):
         discover_packs(include_entrypoints=False)
+
+
+def test_store_pack_with_runtime_error_on_import_is_pack_load_error(home):
+    base = paths.packs_store_dir() / "quebrado"
+    pkg = base / "quebrado_pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "pack.py").write_text("raise RuntimeError('boom no import')\n", encoding="utf-8")
+    (base / "pack.json").write_text(
+        json.dumps({"command": "quebrado", "entry": "quebrado_pkg.pack:PACK"}),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(PackLoadError, match="boom no import"):
+        discover_packs(include_entrypoints=False)

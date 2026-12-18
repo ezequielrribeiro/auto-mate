@@ -2,8 +2,16 @@
 
 from __future__ import annotations
 
+import base64
 import subprocess
 import sys
+
+
+def _as_int(value) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
 
 
 def ps_launch(
@@ -17,23 +25,34 @@ def ps_launch(
 
     ``width``/``height`` redimensionam a janela quando informados (usado pelo
     ``/task``). Só funciona no Windows; fora dele devolve ``False``.
+
+    O script vai codificado (``-EncodedCommand``) e o processo é criado sem
+    ``shell=True``: nenhum caractere de ``command`` é interpretado pelo cmd.
     """
     if sys.platform != "win32":
         print("[ERRO] janela do PowerShell exige Windows")
         return False
 
     resize = ""
-    if width and height:
+    w, h = _as_int(width), _as_int(height)
+    if w > 0 and h > 0:
         resize = (
-            f"$size = New-Object System.Management.Automation.Host.Size({width},{height}); "
+            f"$size = New-Object System.Management.Automation.Host.Size({w},{h}); "
             "$host.UI.RawUI.WindowSize = $size; "
             "$host.UI.RawUI.BufferSize = $size; "
         )
 
-    flag = "-NoExit " if no_exit else ""
-    ps_command = f'start powershell {flag}-Command "{resize}{command}"'
+    script = f"{resize}{command}"
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    argv = ["powershell", "-NoProfile"]
+    if no_exit:
+        argv.append("-NoExit")
+    argv += ["-EncodedCommand", encoded]
     try:
-        subprocess.Popen(ps_command, shell=True)
+        subprocess.Popen(
+            argv,
+            creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+        )
         return True
     except Exception as exc:  # noqa: BLE001 - o host decide como reportar
         print(f"[ERRO] Falha ao executar comando: {exc}")

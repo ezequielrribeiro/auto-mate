@@ -7,9 +7,14 @@ ficam em módulos separados e só são importados quando o subcomando é executa
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from importlib import import_module
 from typing import Callable
+
+# Mesmo contrato de ``automate.plugins.schema.COMMAND_RE`` (sem import cruzado
+# para evitar ciclo): minúsculas, dígitos e hífen, começando por letra.
+COMMAND_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 
 
 @dataclass(frozen=True)
@@ -106,8 +111,10 @@ class PackManifest:
     CONFIG_SECTION: str | None = None
 
     def __post_init__(self) -> None:
-        if not self.COMMAND or any(ch in self.COMMAND for ch in "/ "):
-            raise ValueError(f"COMMAND inválido: {self.COMMAND!r}")
+        if not COMMAND_RE.match(self.COMMAND or ""):
+            raise ValueError(
+                f"COMMAND inválido: {self.COMMAND!r} (use [a-z][a-z0-9-]*)"
+            )
 
         if not self.SUBS:
             raise ValueError(f"pack {self.COMMAND}: nenhum subcomando declarado")

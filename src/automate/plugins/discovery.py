@@ -108,7 +108,7 @@ def _load_store_meta(folder: Path, origin: str) -> PackEntry | None:
             raise PackMetaError("pack.json sem 'entry' (modulo:ATTR)")
         module = importlib.import_module(module_path)
         manifest = _check_manifest(module_path, getattr(module, attr, None))
-    except (PackMetaError, ImportError, AttributeError) as exc:
+    except Exception as exc:  # noqa: BLE001 - pack quebrado vira erro tratado
         raise PackLoadError(f"{origin} {folder.name}: {exc}") from exc
     return PackEntry(
         id=folder.name,
