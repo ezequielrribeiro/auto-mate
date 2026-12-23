@@ -1,6 +1,6 @@
 """Versão do Auto-Mate: fonte única do pacote e da API pública."""
 
-__version__ = "1.2.1"
+__version__ = "1.3.0"
 
 # Versão da API consumida pelos packs (containers de pack). O pack declara a
 # faixa aceita (ex.: ">=3,<4"); ver docs/plano-distribuicao.md §4.1.
