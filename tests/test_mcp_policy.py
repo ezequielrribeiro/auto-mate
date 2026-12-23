@@ -95,6 +95,11 @@ def test_brain_reads_and_writes():
     assert classify("/brain", ["projects"], {}).intent == "read"
     assert classify("/brain", ["checkpoint", "--summary", "x"], {}).intent == "write"
     assert classify("/brain", ["note", "new", "--title", "x"], {}).intent == "write"
+    assert classify("/brain", ["note", "edit", "--id", "kn-0001", "--title", "x"], {}).intent == "write"
+    assert (
+        classify("/brain", ["note", "delete", "--id", "kn-0001", "--yes"], {}).intent
+        == "destructive"
+    )
     assert classify("/brain", ["init"], {}).intent == "write"
 
 

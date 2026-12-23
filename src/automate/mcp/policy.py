@@ -80,6 +80,7 @@ BUILTIN = {
             "verify",
             "projects",
         ],
+        "destructive_when": ["note delete"],
     },
     "/docker": {
         "default": "write",
