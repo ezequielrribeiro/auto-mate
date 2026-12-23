@@ -451,6 +451,153 @@ def test_pack_update_failure_restores_previous_pack(home, tmp_path, monkeypatch)
     assert installed_commands() == ["demo"]
 
 
+def _fake_entrypoint():
+    from automate.packs.args import Option
+    from automate.packs.manifest import PackManifest, SubCommand
+    from automate.plugins import PackEntry, PackMeta
+
+    manifest = PackManifest(
+        COMMAND="demo",
+        DESCRIPTION="x",
+        SUBS={
+            "run": SubCommand(
+                "", "automate_demo.handlers:run", options=(Option("x"),)
+            )
+        },
+    )
+    return PackEntry(
+        id="demo",
+        manifest=manifest,
+        origin="entrypoint",
+        source="automate-demo==0.1.0",
+        version="0.1.0",
+        meta=PackMeta(
+            command="demo",
+            package="automate_demo",
+            entry="automate_demo.pack:PACK",
+            api=">=3,<4",
+            version="0.1.0",
+        ),
+    )
+
+
+def test_entrypoint_update_failure_restores_old_pack(home, tmp_path, monkeypatch):
+    import hashlib
+    import shutil
+
+    from automate import update as update_cmd
+    from automate.bootstrap import BootstrapError
+    from automate.plugins import PackEntry, PackMeta
+
+    old = _fake_entrypoint()
+    new = build_archive(tmp_path, runtime="uv", version="0.2.0")
+    manifest = {
+        "packs": {
+            "demo": {
+                "version": "0.2.0",
+                "file": new.name,
+                "sha256": hashlib.sha256(new.read_bytes()).hexdigest(),
+            }
+        }
+    }
+    monkeypatch.setattr(
+        update_cmd, "load_packs_manifest", lambda *a, **k: (manifest, str(tmp_path))
+    )
+    monkeypatch.setattr(
+        handlers, "_read_index", lambda: {"demo": {"install_ref": "C:/old/demo-0.1.0.whl"}}
+    )
+    monkeypatch.setattr(handlers, "_find", lambda name: [old] if name == "demo" else [])
+    events = {}
+    monkeypatch.setattr(
+        handlers, "_uninstall_entrypoint", lambda entry: events.setdefault("uninstall", entry.command)
+    )
+    store = paths.packs_store_dir() / "demo"
+
+    def fake_install_ref(ref, **kwargs):
+        store.mkdir(parents=True, exist_ok=True)
+        (store / "pack.json").write_text('{"version": "0.2.0"}', encoding="utf-8")
+        new_entry = PackEntry(
+            id="demo",
+            manifest=old.manifest,
+            origin="store",
+            source=str(store),
+            version="0.2.0",
+            meta=PackMeta(command="demo", package="automate_demo", version="0.2.0"),
+        )
+        return new_entry, None
+
+    monkeypatch.setattr(handlers, "_install_ref", fake_install_ref)
+
+    def boom(*args, **kwargs):
+        raise BootstrapError("sem rede")
+
+    monkeypatch.setattr(handlers, "_prepare_runtime", boom)
+    restored = []
+
+    def fake_restore(entry, recorded):
+        restored.append((entry.command, recorded))
+        shutil.rmtree(store, ignore_errors=True)
+        return True, ""
+
+    monkeypatch.setattr(handlers, "_restore_entrypoint", fake_restore)
+
+    ok, data = handlers.update(None, {"name": "demo"})
+
+    assert ok is False
+    assert data["updated"] == []
+    assert "sem rede" in data["failures"][0]["error"]
+    assert events["uninstall"] == "demo"
+    assert restored == [("demo", "C:/old/demo-0.1.0.whl")]
+    assert not store.exists()
+
+
+def test_restore_entrypoint_cleans_store_and_reinstalls_recorded(home, tmp_path, monkeypatch):
+    old = _fake_entrypoint()
+    store = paths.packs_store_dir() / "demo"
+    store.mkdir(parents=True)
+    (store / "pack.json").write_text("{}", encoding="utf-8")
+    wheel = tmp_path / "old.whl"
+    wheel.write_bytes(b"wheel")
+    calls = []
+    monkeypatch.setattr(
+        handlers,
+        "_install_ref",
+        lambda ref, **kwargs: calls.append((ref, kwargs)) or (old, None),
+    )
+
+    ok, detail = handlers._restore_entrypoint(old, str(wheel))
+
+    assert ok is True and detail == ""
+    assert not store.exists()
+    assert calls[0][0] == str(wheel)
+    assert calls[0][1]["expected"] == "demo"
+
+
+def test_restore_entrypoint_falls_back_to_dist_when_recorded_fails(home, monkeypatch):
+    from automate.plugins import PackMetaError
+
+    old = _fake_entrypoint()
+
+    def fail_ref(*args, **kwargs):
+        raise PackMetaError("origem sumiu")
+
+    monkeypatch.setattr(handlers, "_install_ref", fail_ref)
+    calls = []
+    monkeypatch.setattr(
+        handlers,
+        "_uv_install",
+        lambda ref, **kwargs: calls.append((ref, kwargs)) or old,
+    )
+
+    ok, detail = handlers._restore_entrypoint(
+        old, "git+https://exemplo.invalid/demo.git"
+    )
+
+    assert ok is True and detail == ""
+    assert calls[0][0] == "automate-demo==0.1.0"
+    assert calls[0][1]["expected"] == "demo"
+
+
 def test_install_archive_with_invalid_pack_json_is_a_handled_error(home, tmp_path, capsys):
     import zipfile
 

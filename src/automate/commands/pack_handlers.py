@@ -307,6 +307,40 @@ def _uninstall_entrypoint(entry: PackEntry) -> None:
     importlib_invalidate()
 
 
+def _restore_entrypoint(entry: PackEntry, recorded: str) -> tuple[bool, str]:
+    """Reinstala a distribuição antiga após uma troca entrypoint → store falhar."""
+    dest = paths.packs_store_dir() / entry.command
+    if dest.exists():
+        shutil.rmtree(dest, ignore_errors=True)
+    importlib_invalidate()
+    attempts: list[tuple[str, str]] = []
+    if recorded and not recorded.startswith("release:"):
+        attempts.append(("ref", recorded))
+    if entry.source:
+        attempts.append(("dist", entry.source))
+    if not attempts:
+        return False, f"origem anterior de /{entry.command} desconhecida"
+    last_error = ""
+    for kind, ref in attempts:
+        try:
+            if kind == "ref":
+                _install_ref(ref, force=True, expected=entry.command)
+            else:
+                _uv_install(
+                    ref,
+                    no_deps=False,
+                    offline=False,
+                    expected=entry.command,
+                    force=True,
+                )
+            if entry.meta:
+                _purge_modules(entry.meta.package)
+            return True, ""
+        except (PackMetaError, PackLoadError, OSError) as exc:
+            last_error = str(exc)
+    return False, last_error or f"não foi possível reinstalar /{entry.command}"
+
+
 def _uv_install(
     ref: str,
     *,
@@ -539,6 +573,7 @@ def update(pack, parsed):
             raw = packs_manifest.get("packs") or {}
             manifest_entry = raw.get(entry.command) if isinstance(raw, dict) else None
         backup: Path | None = None
+        entrypoint_removed = False
         try:
             if manifest_entry:
                 artifact = update_cmd.download_pack(
@@ -548,6 +583,7 @@ def update(pack, parsed):
                     # O .matepack vai para o store: remove a dist pip antes para
                     # não deixar dois packs com o mesmo comando (check_duplicates).
                     _uninstall_entrypoint(entry)
+                    entrypoint_removed = True
                 refreshed, backup = _install_ref(
                     str(artifact), force=True, keep_backup=True
                 )
@@ -569,12 +605,17 @@ def update(pack, parsed):
             _discard_backup(backup)
             _record(refreshed, ref)
         except (PackMetaError, PackLoadError, OSError, BootstrapError) as exc:
-            if backup is not None:
+            message = str(exc)
+            if entry.origin == _ENTRYPOINT and entrypoint_removed:
+                restored, detail = _restore_entrypoint(entry, recorded)
+                if not restored:
+                    message += f"; rollback do entrypoint falhou: {detail}"
+            elif backup is not None:
                 dest = paths.packs_store_dir() / entry.command
                 if _restore_backup(dest, backup) and entry.meta:
                     _purge_modules(entry.meta.package)
-            failures.append({"command": entry.command, "error": str(exc)})
-            print(f"[red]/{entry.command}: {exc}[/red]")
+            failures.append({"command": entry.command, "error": message})
+            print(f"[red]/{entry.command}: {message}[/red]")
             continue
         updated.append(refreshed.command)
         print(f"🔄 /{refreshed.command} atualizado")

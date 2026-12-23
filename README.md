@@ -161,7 +161,8 @@ auto-mate /pack remove --name <comando> [--purge]
 
 Um pack declara `api = ">=3,<4"`; com dependências próprias, declara `runtime = "uv"` e
 elas são instaladas no interpretador do CLI (`uv pip install --python <CLI>`) — não há
-venv por pack. Packs oficiais e seus comandos:
+venv por pack. Se a instalação ou atualização falhar, o pack anterior é restaurado
+(backup no store ou reinstalação da origem do entrypoint). Packs oficiais e seus comandos:
 [`auto-mate-packs`](https://github.com/ezequielrribeiro/auto-mate-packs).
 
 ## Atualização

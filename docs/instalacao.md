@@ -69,7 +69,10 @@ auto-mate /pack remove --name <comando> [--purge]
 Os packs oficiais são publicados em
 [`auto-mate-packs`](https://github.com/ezequielrribeiro/auto-mate-packs).
 O `/pack install` instala dependências com `uv` no interpretador do CLI; não há
-venv por pack.
+venv por pack. Se a instalação (`--force`) ou o `/pack update` falhar ao preparar
+as dependências, a versão anterior é restaurada: packs do store voltam do backup
+em `updates/pack-backups/`; packs instalados por entrypoint são reinstalados pela
+origem gravada no índice (ou por `dist==versão`).
 
 ## Atualização
 

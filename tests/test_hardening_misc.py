@@ -86,11 +86,46 @@ def test_api_server_exige_token_quando_configurado(monkeypatch):
     assert api._auth_error(None) is None
 
 
-def test_api_server_timeout_real():
+def test_api_server_executa_comando_em_subprocesso():
+    api = _load_api_server()
+    timed_out, result = api._execute_subprocess("/help", 30)
+
+    assert timed_out is None
+    assert isinstance(result, dict)
+    assert result["success"] is True
+    assert result["output"]
+    assert isinstance(result["data"], dict)
+
+
+def test_api_server_timeout_mata_worker():
     api = _load_api_server()
     started = time.monotonic()
-    result = api._run_with_timeout(lambda: time.sleep(0.5), 0.05)
+    timed_out, result = api._execute_subprocess("/help", 0.001)
     elapsed = time.monotonic() - started
 
-    assert result is api._TIMEOUT_SENTINEL
-    assert elapsed < 0.4
+    assert timed_out is api._TIMEOUT_SENTINEL
+    assert result is None
+    assert elapsed < 5
+
+
+def test_api_server_mata_arvore_de_processos(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    api = _load_api_server()
+    marker = tmp_path / "nao-devia-existir.txt"
+    script = (
+        "import sys, time\n"
+        "from pathlib import Path\n"
+        "time.sleep(0.5)\n"
+        "Path(sys.argv[1]).write_text('x', encoding='utf-8')\n"
+    )
+    kwargs = {"start_new_session": True} if os.name != "nt" else {}
+    proc = subprocess.Popen([sys.executable, "-c", script, str(marker)], **kwargs)
+
+    api._kill_process_tree(proc)
+    proc.wait(timeout=10)
+    time.sleep(0.7)
+
+    assert not marker.exists()

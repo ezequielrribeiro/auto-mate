@@ -40,9 +40,10 @@ uv run python scripts/release.py --clean   # wheel/sdist + install.ps1 + release
 - Saída em pipe desativa o clipboard (`AUTOMATE_NO_CLIPBOARD=1`).
 - `auto-mate.cmd`/`auto-mate.ps1` usam `.venv` e `src/` via `PYTHONPATH`; caem
   para `python`/`py` se o `.venv` não existir.
-- `api_server.py` (FastAPI, shim de dev; aplica a política `mcp` e exige
-  `AUTOMATE_API_TOKEN` fora do loopback) e `mcp_server.py` (shim) não vão para o
-  wheel; o entry point real do MCP é `automate-mcp` → `automate.mcp.server:main`.
+- `api_server.py` (FastAPI, shim de dev; aplica a política `mcp`, exige
+  `AUTOMATE_API_TOKEN` fora do loopback e roda cada `/execute` em subprocesso,
+  matando a árvore de processos no timeout) e `mcp_server.py` (shim) não vão
+  para o wheel; o entry point real do MCP é `automate-mcp` → `automate.mcp.server:main`.
 
 ## Arquitetura
 

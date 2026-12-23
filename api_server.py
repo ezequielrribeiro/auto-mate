@@ -7,10 +7,13 @@ if os.path.isdir(_SRC):
     sys.path.insert(0, _SRC)
 
 import argparse
+import contextlib
+import io
+import json
 import secrets
+import signal
+import subprocess
 import threading
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FuturesTimeoutError
 from typing import Optional
 
 import uvicorn
@@ -56,16 +59,14 @@ class ExecuteResponse(BaseModel):
     error: Optional[str] = None
 
 
+_EXEC_LOCK = threading.Lock()
+
+
 class _TimeoutSentinel:
     pass
 
 
 _TIMEOUT_SENTINEL = _TimeoutSentinel()
-_EXEC_LOCK = threading.Lock()
-# Um único worker persistente: um comando que estoura o timeout não deixa
-# worker bloqueado no lock; as requisições seguintes esperam na fila e expiram
-# sem criar uma thread nova por chamada.
-_EXEC_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="automate-api")
 
 
 # ---------------------------------------------------------------------------
@@ -130,19 +131,93 @@ def _check_policy(command_line: str) -> tuple[bool, str, Optional[dict]]:
     return True, "", meta
 
 
-def _run_with_timeout(fn, timeout: Optional[float]):
-    """Executa ``fn`` com timeout real; devolve o sentinel se estourar."""
-    if timeout is None:
-        return fn()
-
-    future = _EXEC_POOL.submit(fn)
+def _kill_process_tree(process: subprocess.Popen) -> None:
+    if process.poll() is not None:
+        return
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                capture_output=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            pass
     try:
-        return future.result(timeout=timeout)
-    except FuturesTimeoutError:
-        # Se ainda não começou, cancela (o worker pula o item). Se já está
-        # rodando, ele termina sozinho; não há thread nova por timeout.
-        future.cancel()
-        return _TIMEOUT_SENTINEL
+        process.kill()
+    except OSError:
+        pass
+
+
+def _execute_subprocess(command_line: str, timeout: Optional[float]):
+    """Executa o comando num processo filho e mata a árvore no timeout."""
+    worker = [sys.executable, os.path.abspath(__file__), "--worker-execute"]
+    env = os.environ.copy()
+    env.setdefault("PYTHONIOENCODING", "utf-8")
+    env["AUTOMATE_NO_CLIPBOARD"] = "1"
+    kwargs = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    else:
+        kwargs["start_new_session"] = True
+    process = subprocess.Popen(
+        worker,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        **kwargs,
+    )
+    payload = json.dumps({"command": command_line})
+    try:
+        stdout, stderr = process.communicate(payload, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_process_tree(process)
+        try:
+            process.communicate(timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return _TIMEOUT_SENTINEL, None
+    if process.returncode != 0:
+        detail = (stderr or stdout or f"exit {process.returncode}").strip()[-800:]
+        return None, detail
+    try:
+        return None, json.loads(stdout)
+    except ValueError:
+        return None, f"resposta inválida do worker: {stdout[-300:]}"
+
+
+def _worker_main() -> int:
+    """Modo interno: executa um comando e devolve JSON por stdout."""
+    from fastapi.encoders import jsonable_encoder
+
+    request = json.loads(sys.stdin.read() or "{}")
+    command_line = str(request.get("command") or "")
+    captured = io.StringIO()
+    with contextlib.redirect_stdout(captured):
+        executor = build_executor()
+        output = executor.execute(command_line)
+        success, data = executor.last_result
+    payload = {
+        "success": success,
+        "output": output,
+        "data": jsonable_encoder(data),
+    }
+    try:
+        text = json.dumps(payload, ensure_ascii=False)
+    except TypeError:
+        text = json.dumps(payload, ensure_ascii=False, default=str)
+    sys.stdout.write(text)
+    sys.stdout.flush()
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -199,20 +274,17 @@ def execute(req: ExecuteRequest, authorization: Optional[str] = Header(default=N
             return _error(400, "timeout deve ser maior que zero")
         timeout = min(float(timeout), MAX_TIMEOUT_SECONDS)
 
-    executor = build_executor()
+    with _EXEC_LOCK:
+        timed_out, worker_result = _execute_subprocess(command_line, timeout)
 
-    def run():
-        # `redirect_stdout` e `last_result` são globais: serializa a execução.
-        with _EXEC_LOCK:
-            return executor.execute(command_line)
-
-    result = _run_with_timeout(run, timeout)
-
-    if isinstance(result, _TimeoutSentinel):
+    if timed_out is _TIMEOUT_SENTINEL:
         return _error(408, f"timeout após {timeout:g}s")
+    if not isinstance(worker_result, dict):
+        return _error(500, f"falha ao executar comando: {worker_result}")
 
-    result = strip_markup(result)
-    success, data = executor.last_result
+    result = strip_markup(str(worker_result.get("output") or ""))
+    success = worker_result.get("success")
+    data = worker_result.get("data")
 
     if success is False and isinstance(data, dict) and data.get("error") == "comando não encontrado":
         return JSONResponse(
@@ -253,4 +325,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if "--worker-execute" in sys.argv[1:]:
+        raise SystemExit(_worker_main())
     main()
