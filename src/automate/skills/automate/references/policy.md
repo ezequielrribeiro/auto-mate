@@ -57,4 +57,7 @@ Classificações que fogem do óbvio: `/dev run` (inclusive `list`/`--tasks`) é
 após `run`/`-s`/`--session`/`--config`), com `run-code`/`state-*`/cookies e
 storage de leitura `denied`, `eval`/mutações/instalação `destructive` e
 `--filename` em comando de leitura como `write`; `/watcher` começa `denied`
-(`start`/`run` são bloqueios fixos).
+(`start`/`run` são bloqueios fixos). No `/mapper`, `--set` e `--config` são
+`destructive`: uma tarefa `read` com `--config` apontaria para outro
+`repo_path`/workspace e escaparia das raízes permitidas; para usá-la via MCP,
+libere `/mapper` explicitamente em `mcp.commands`.

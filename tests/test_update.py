@@ -233,6 +233,80 @@ def test_save_previous_keeps_current_version_not_the_new_one(tmp_path, monkeypat
     assert not (previous / "automate-1.1.0-py3-none-any.whl").exists()
 
 
+def test_save_previous_keeps_installer_that_matches_its_hash(tmp_path, monkeypatch):
+    monkeypatch.setattr(update.paths, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(update.version, "__version__", "1.0.4")
+    current = tmp_path / "updates" / "1.0.4"
+    current.mkdir(parents=True)
+    (current / "release.json").write_text('{"version": "1.0.4"}', encoding="utf-8")
+    (current / "automate-1.0.4-py3-none-any.whl").write_bytes(b"old")
+    new = tmp_path / "updates" / "1.1.0"
+    new.mkdir(parents=True)
+    (new / "release.json").write_text('{"version": "1.1.0"}', encoding="utf-8")
+    installer = new / "install.ps1"
+    installer.write_text("# installer\n", encoding="utf-8")
+
+    update._save_previous(new)
+
+    previous = tmp_path / "updates" / "previous"
+    saved = previous / "install.ps1"
+    assert saved.read_bytes() == installer.read_bytes()
+    manifest = json.loads((previous / "release.json").read_text(encoding="utf-8"))
+    assert manifest["installer"] == "install.ps1"
+    assert manifest["installer_sha256"] == _sha(saved)
+
+
+def test_windows_rollback_runs_saved_installer(tmp_path, monkeypatch):
+    previous = tmp_path / "previous"
+    previous.mkdir()
+    installer = previous / "install.ps1"
+    installer.write_text("# installer\n", encoding="utf-8")
+    manifest = {
+        "version": "1.0.0",
+        "installer": "install.ps1",
+        "installer_sha256": _sha(installer),
+    }
+    monkeypatch.setattr(update.paths, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(update, "_mcp_processes", lambda: [])
+    monkeypatch.setattr(
+        update, "_download_core", lambda *a, **k: pytest.fail("não deve baixar núcleo")
+    )
+    captured = {}
+
+    class FakeProcess:
+        pid = 777
+
+        def poll(self):
+            return 0
+
+    def fake_popen(command, **kwargs):
+        captured["command"] = command
+        kwargs["stdout"].write("rollback ok\n")
+        return FakeProcess()
+
+    monkeypatch.setattr(update.subprocess, "Popen", fake_popen)
+
+    code = update._windows_delegate(
+        manifest, str(previous), rollback=True
+    )
+
+    assert code == 0
+    assert "-Rollback" in captured["command"]
+    assert "-Update" not in captured["command"]
+    assert (tmp_path / "updates" / "rollback-1.0.0.log").is_file()
+    assert (tmp_path / "updates" / "rollback-1.0.0.pid").read_text(encoding="utf-8") == "777"
+
+
+def test_windows_rollback_requires_saved_installer(tmp_path, monkeypatch):
+    monkeypatch.setattr(update.paths, "state_dir", lambda: tmp_path)
+    with pytest.raises(update.UpdateError, match="instalador da versão anterior ausente"):
+        update._windows_delegate(
+            {"version": "1.0.0", "installer": "install.ps1"},
+            str(tmp_path / "previous"),
+            rollback=True,
+        )
+
+
 def test_apply_packs_only_skips_core(tmp_path, monkeypatch):
     calls: list[str] = []
     monkeypatch.setattr(update.paths, "state_dir", lambda: tmp_path)

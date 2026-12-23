@@ -389,6 +389,68 @@ def test_install_falha_e_remove_store_quando_deps_falha(home, tmp_path, monkeypa
     assert not (paths.packs_store_dir() / "demo").exists()
 
 
+def test_force_install_failure_restores_previous_pack(home, tmp_path, monkeypatch):
+    from automate.bootstrap import BootstrapError
+    from automate.packs import runtime as pack_runtime
+
+    old = build_archive(tmp_path, version="0.1.0")
+    assert handlers.install(None, {"ref": str(old)})[0] is True
+
+    new = build_archive(tmp_path, runtime="uv", version="0.2.0")
+
+    def boom(*args, **kwargs):
+        raise BootstrapError("sem rede")
+
+    monkeypatch.setattr(pack_runtime, "ensure_deps", boom)
+
+    ok, data = handlers.install(None, {"ref": str(new), "force": True})
+
+    assert ok is False
+    assert "sem rede" in data["error"]
+    store = paths.packs_store_dir() / "demo"
+    version = json.loads((store / "pack.json").read_text(encoding="utf-8"))["version"]
+    assert version == "0.1.0"
+    assert installed_commands() == ["demo"]
+
+
+def test_pack_update_failure_restores_previous_pack(home, tmp_path, monkeypatch):
+    import hashlib
+
+    from automate import update as update_cmd
+    from automate.bootstrap import BootstrapError
+    from automate.packs import runtime as pack_runtime
+
+    old = build_archive(tmp_path, version="0.1.0")
+    assert handlers.install(None, {"ref": str(old)})[0] is True
+    new = build_archive(tmp_path, runtime="uv", version="0.2.0")
+    manifest = {
+        "packs": {
+            "demo": {
+                "version": "0.2.0",
+                "file": new.name,
+                "sha256": hashlib.sha256(new.read_bytes()).hexdigest(),
+            }
+        }
+    }
+    monkeypatch.setattr(
+        update_cmd, "load_packs_manifest", lambda *a, **k: (manifest, str(tmp_path))
+    )
+
+    def boom(*args, **kwargs):
+        raise BootstrapError("sem rede")
+
+    monkeypatch.setattr(pack_runtime, "ensure_deps", boom)
+
+    ok, data = handlers.update(None, {"name": "demo"})
+
+    assert ok is False
+    assert data["updated"] == []
+    store = paths.packs_store_dir() / "demo"
+    version = json.loads((store / "pack.json").read_text(encoding="utf-8"))["version"]
+    assert version == "0.1.0"
+    assert installed_commands() == ["demo"]
+
+
 def test_install_archive_with_invalid_pack_json_is_a_handled_error(home, tmp_path, capsys):
     import zipfile
 

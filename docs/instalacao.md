@@ -86,11 +86,15 @@ packs e `--all` faz os dois.
 
 No Windows, `--core` e `--all` rodam o instalador em um **processo separado**,
 porque o `auto-mate.exe` em uso não pode ser substituído. O comando imprime o
-PID e o caminho do log e retorna em seguida; o desfecho fica em
-`updates/last-status.json` (`version`, `exit`, `finished`, `error`). Se o
-instalador morrer antes de executar, o comando termina com código 1 e mostra o
-log, em vez de anunciar sucesso. `--packs` não substitui o executável e roda no
-próprio processo, com a saída no terminal.
+PID e o caminho do log, acompanha o helper até o fim e mostra a saída; o
+desfecho também fica em `updates/last-status.json` (`version`, `exit`,
+`finished`, `error`). Se o instalador morrer antes de executar, o comando
+termina com código 1 e mostra o log, em vez de anunciar sucesso. `--packs` não
+substitui o executável e roda no próprio processo, com a saída no terminal.
+
+No `--rollback`, o bundle anterior guarda também o `install.ps1` e o
+`installer_sha256`; o Windows executa esse instalador salvo com `-Rollback`
+(sem `-Update`, para não sobrescrever a pasta `previous`).
 
 O instalador aceita `-NoCore` (atualiza só os packs), `-NoPacks` (só o núcleo) e
 `-From <dir>` para um bundle local.
@@ -110,7 +114,8 @@ Arquivos do update:
 | `updates/update-<versão>.log` | saída do instalador |
 | `updates/update-<versão>.pid` | PID do instalador em segundo plano |
 | `updates/last-status.json` | resultado do último update (`finished`, `exit`, `error`) |
-| `updates/previous/` | wheel e manifesto da versão anterior (rollback) |
+| `updates/previous/` | wheel, manifesto, packs e `install.ps1` da versão anterior (rollback) |
+| `updates/pack-backups/` | backup temporário de pack durante `/pack install --force` ou `/pack update` |
 
 Se a atualização falhar, rode o instalador em primeiro plano para ver a saída:
 

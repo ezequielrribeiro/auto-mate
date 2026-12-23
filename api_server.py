@@ -62,6 +62,10 @@ class _TimeoutSentinel:
 
 _TIMEOUT_SENTINEL = _TimeoutSentinel()
 _EXEC_LOCK = threading.Lock()
+# Um único worker persistente: um comando que estoura o timeout não deixa
+# worker bloqueado no lock; as requisições seguintes esperam na fila e expiram
+# sem criar uma thread nova por chamada.
+_EXEC_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="automate-api")
 
 
 # ---------------------------------------------------------------------------
@@ -131,21 +135,14 @@ def _run_with_timeout(fn, timeout: Optional[float]):
     if timeout is None:
         return fn()
 
-    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="automate-api")
-    future = pool.submit(fn)
+    future = _EXEC_POOL.submit(fn)
     try:
-        result = future.result(timeout=timeout)
+        return future.result(timeout=timeout)
     except FuturesTimeoutError:
-        # Sem `with pool`: o __exit__ esperaria a thread terminar e o 408
-        # nunca sairia no prazo.
+        # Se ainda não começou, cancela (o worker pula o item). Se já está
+        # rodando, ele termina sozinho; não há thread nova por timeout.
         future.cancel()
-        pool.shutdown(wait=False, cancel_futures=True)
         return _TIMEOUT_SENTINEL
-    except Exception:
-        pool.shutdown(wait=False, cancel_futures=True)
-        raise
-    pool.shutdown(wait=True)
-    return result
 
 
 # ---------------------------------------------------------------------------

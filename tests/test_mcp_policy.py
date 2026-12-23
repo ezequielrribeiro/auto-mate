@@ -36,6 +36,13 @@ def test_builtin_reads_and_writes():
     assert classify("/rag", ["reset", "--yes"], {}).intent == "destructive"
 
 
+def test_mapper_config_option_never_stays_read():
+    args = ["run", "code:read", "--file", "secret.txt", "--config", "cfg.json"]
+    assert classify("/mapper", args, {}).intent == "destructive"
+    assert classify("/mapper", ["--config", "cfg.json"], {}).intent == "destructive"
+    assert classify("/mapper", ["config", "--config", "cfg.json"], {}).intent == "destructive"
+
+
 def test_playwright_reads_writes_and_destructive():
     assert classify("/playwright", ["list"], {}).intent == "read"
     assert classify("/playwright", ["snapshot", "--depth=4"], {}).intent == "read"

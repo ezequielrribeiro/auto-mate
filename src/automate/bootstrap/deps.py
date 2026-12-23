@@ -11,12 +11,9 @@ BASE_REQUIREMENTS = (
     "rich==15.0.0",
     "platformdirs==4.10.0",
     "watchdog==6.0.0",
-    "fastapi==0.116.1",
-    "uvicorn==0.35.0",
-    "pydantic==2.13.5",
 )
 
-_MODULES = ("platformdirs", "rich", "textual", "watchdog", "fastapi", "uvicorn", "pydantic")
+_MODULES = ("platformdirs", "rich", "textual", "watchdog")
 
 
 def missing_modules() -> list[str]:

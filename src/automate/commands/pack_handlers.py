@@ -115,12 +115,19 @@ def _rmtree(path: Path) -> None:
     shutil.rmtree(path, onerror=onerror)
 
 
-def _replace_dir(dest: Path, *, force: bool, writer) -> None:
+def _backup_dir(dest: Path) -> Path:
+    # Fora do store: discovery não pode enxergar o backup como um pack extra.
+    return paths.state_dir() / "updates" / "pack-backups" / dest.name
+
+
+def _replace_dir(
+    dest: Path, *, force: bool, writer, keep_backup: bool = False
+) -> Path | None:
     if dest.exists() and not force:
         raise PackMetaError(f"/{dest.name} já instalado; use --force")
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f"{dest.name}.tmp")
-    backup = dest.with_name(f"{dest.name}.bak")
+    backup = _backup_dir(dest)
     shutil.rmtree(tmp, ignore_errors=True)
     shutil.rmtree(backup, ignore_errors=True)
     tmp.mkdir(parents=True)
@@ -130,6 +137,7 @@ def _replace_dir(dest: Path, *, force: bool, writer) -> None:
         shutil.rmtree(tmp, ignore_errors=True)
         raise
     if dest.exists():
+        backup.parent.mkdir(parents=True, exist_ok=True)
         dest.replace(backup)
     try:
         tmp.replace(dest)
@@ -141,7 +149,28 @@ def _replace_dir(dest: Path, *, force: bool, writer) -> None:
                 pass
         shutil.rmtree(tmp, ignore_errors=True)
         raise
-    shutil.rmtree(backup, ignore_errors=True)
+    if backup.exists() and not keep_backup:
+        shutil.rmtree(backup, ignore_errors=True)
+        return None
+    return backup if backup.exists() else None
+
+
+def _discard_backup(backup: Path | None) -> None:
+    if backup is not None:
+        shutil.rmtree(backup, ignore_errors=True)
+
+
+def _restore_backup(dest: Path, backup: Path | None) -> bool:
+    if backup is None or not backup.exists():
+        return False
+    try:
+        shutil.rmtree(dest, ignore_errors=True)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        backup.replace(dest)
+    except OSError:
+        return False
+    importlib_invalidate()
+    return True
 
 
 def _confirm(command: str) -> PackEntry:
@@ -182,7 +211,11 @@ def _prepare_runtime(entry: PackEntry, *, no_deps: bool, offline: bool) -> None:
     pack_runtime.ensure_deps(entry.command, requirements, offline=offline)
 
 
-def _install_archive(path: Path, *, force: bool) -> PackEntry:
+def _install_archive(
+    path: Path, *, force: bool, keep_backup: bool = False
+) -> tuple[PackEntry, Path | None]:
+    dest: Path | None = None
+    backup: Path | None = None
     try:
         with zipfile.ZipFile(path) as archive:
             if "pack.json" not in archive.namelist():
@@ -193,17 +226,28 @@ def _install_archive(path: Path, *, force: bool) -> PackEntry:
                 raise PackMetaError(f"{path.name}: pack.json inválido ({exc})") from exc
             meta = PackMeta.from_mapping(payload)
             dest = paths.packs_store_dir() / meta.command
-            _replace_dir(
-                dest, force=force, writer=lambda tmp: archive.extractall(tmp)
+            backup = _replace_dir(
+                dest,
+                force=force,
+                writer=lambda tmp: archive.extractall(tmp),
+                keep_backup=keep_backup,
             )
     except zipfile.BadZipFile as exc:
         raise PackMetaError(f"{path.name} não é um zip válido") from exc
 
-    _purge_modules(meta.package)
-    return _confirm(meta.command)
+    try:
+        _purge_modules(meta.package)
+        return _confirm(meta.command), backup
+    except Exception:
+        if dest is not None and not _restore_backup(dest, backup):
+            shutil.rmtree(dest, ignore_errors=True)
+            _discard_backup(backup)
+        raise
 
 
-def _install_source(src: Path, *, force: bool) -> PackEntry:
+def _install_source(
+    src: Path, *, force: bool, keep_backup: bool = False
+) -> tuple[PackEntry, Path | None]:
     meta = PackMeta.from_file(src / "automate-pack.json")
     root = (src / meta.source_root).resolve() if meta.source_root else src.resolve()
     if not root.is_dir():
@@ -235,9 +279,18 @@ def _install_source(src: Path, *, force: bool) -> PackEntry:
             encoding="utf-8",
         )
 
-    _replace_dir(paths.packs_store_dir() / meta.command, force=force, writer=write)
-    _purge_modules(meta.package)
-    return _confirm(meta.command)
+    dest = paths.packs_store_dir() / meta.command
+    backup = _replace_dir(
+        dest, force=force, writer=write, keep_backup=keep_backup
+    )
+    try:
+        _purge_modules(meta.package)
+        return _confirm(meta.command), backup
+    except Exception:
+        if not _restore_backup(dest, backup):
+            shutil.rmtree(dest, ignore_errors=True)
+            _discard_backup(backup)
+        raise
 
 
 def _uninstall_entrypoint(entry: PackEntry) -> None:
@@ -312,20 +365,21 @@ def _install_ref(
     no_deps: bool = False,
     offline: bool = False,
     expected: str | None = None,
-) -> PackEntry:
+    keep_backup: bool = False,
+) -> tuple[PackEntry, Path | None]:
     path = Path(ref).expanduser()
     if path.is_file() and path.suffix == ".matepack":
-        return _install_archive(path, force=force)
+        return _install_archive(path, force=force, keep_backup=keep_backup)
     if path.is_dir() and (path / "automate-pack.json").is_file():
-        return _install_source(path, force=force)
+        return _install_source(path, force=force, keep_backup=keep_backup)
     if path.is_file() and path.suffix in (".whl", ".tar.gz"):
         return _uv_install(
             str(path), no_deps=no_deps, offline=offline, expected=expected, force=force
-        )
+        ), None
     if ref.startswith(("git+", "http://", "https://")):
         return _uv_install(
             ref, no_deps=no_deps, offline=offline, expected=expected, force=force
-        )
+        ), None
     raise PackMetaError(f"referência não reconhecida: {ref}")
 
 
@@ -365,11 +419,12 @@ def list_(pack, parsed):
 def install(pack, parsed):
     ref = str(parsed["ref"])
     try:
-        entry = _install_ref(
+        entry, backup = _install_ref(
             ref,
             force=bool(parsed.get("force")),
             no_deps=bool(parsed.get("no_deps")),
             offline=bool(parsed.get("offline")),
+            keep_backup=True,
         )
     except (PackMetaError, PackLoadError, OSError) as exc:
         print(f"[red]falha ao instalar: {exc}[/red]")
@@ -383,10 +438,15 @@ def install(pack, parsed):
         )
     except (BootstrapError, PackMetaError, OSError) as exc:
         if entry.origin == _STORE:
-            shutil.rmtree(Path(entry.source), ignore_errors=True)
+            if not _restore_backup(Path(entry.source), backup):
+                _discard_backup(backup)
+                shutil.rmtree(Path(entry.source), ignore_errors=True)
+            if entry.meta:
+                _purge_modules(entry.meta.package)
         print(f"[red]falha ao preparar as dependências do /{entry.command}: {exc}[/red]")
         return False, {"error": str(exc), "command": entry.command}
 
+    _discard_backup(backup)
     _record(entry, ref)
     _sync_pack_skills()
     print(f"✅ /{entry.command} instalado ({entry.origin}: {entry.source})")
@@ -478,6 +538,7 @@ def update(pack, parsed):
         if packs_manifest is not None:
             raw = packs_manifest.get("packs") or {}
             manifest_entry = raw.get(entry.command) if isinstance(raw, dict) else None
+        backup: Path | None = None
         try:
             if manifest_entry:
                 artifact = update_cmd.download_pack(
@@ -487,11 +548,16 @@ def update(pack, parsed):
                     # O .matepack vai para o store: remove a dist pip antes para
                     # não deixar dois packs com o mesmo comando (check_duplicates).
                     _uninstall_entrypoint(entry)
-                refreshed = _install_ref(str(artifact), force=True)
+                refreshed, backup = _install_ref(
+                    str(artifact), force=True, keep_backup=True
+                )
                 ref = f"release:{entry.command}"
             elif recorded and not recorded.startswith("release:"):
-                refreshed = _install_ref(
-                    recorded, force=True, expected=entry.command
+                refreshed, backup = _install_ref(
+                    recorded,
+                    force=True,
+                    expected=entry.command,
+                    keep_backup=True,
                 )
                 ref = recorded
             else:
@@ -500,8 +566,13 @@ def update(pack, parsed):
                 )
                 raise PackMetaError(reason)
             _prepare_runtime(refreshed, no_deps=False, offline=False)
+            _discard_backup(backup)
             _record(refreshed, ref)
         except (PackMetaError, PackLoadError, OSError, BootstrapError) as exc:
+            if backup is not None:
+                dest = paths.packs_store_dir() / entry.command
+                if _restore_backup(dest, backup) and entry.meta:
+                    _purge_modules(entry.meta.package)
             failures.append({"command": entry.command, "error": str(exc)})
             print(f"[red]/{entry.command}: {exc}[/red]")
             continue

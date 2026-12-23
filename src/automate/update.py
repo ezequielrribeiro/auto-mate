@@ -273,6 +273,26 @@ def _save_previous(folder: Path) -> None:
     for item in current.iterdir():
         if item.is_file() and item.suffix in (".whl", ".matepack"):
             shutil.copy2(item, previous / item.name)
+    installer = next(
+        (path for path in (current / "install.ps1", folder / "install.ps1") if path.is_file()),
+        None,
+    )
+    if installer is not None:
+        saved = previous / "install.ps1"
+        shutil.copy2(installer, saved)
+        manifest_path = previous / "release.json"
+        if manifest_path.is_file():
+            try:
+                previous_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except ValueError:
+                previous_manifest = {}
+            if isinstance(previous_manifest, dict):
+                previous_manifest["installer"] = saved.name
+                previous_manifest["installer_sha256"] = _sha256(saved)
+                manifest_path.write_text(
+                    json.dumps(previous_manifest, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
 
 
 def _apply(manifest: dict, base: str, *, core: bool, packs: bool, dry_run: bool) -> int:
@@ -450,6 +470,7 @@ def _windows_delegate(
     core: bool = True,
     packs: bool = True,
     version_arg: str | None = None,
+    rollback: bool = False,
 ) -> int:
     """Delega a substituição do núcleo a um processo separado e supervisiona.
 
@@ -458,22 +479,44 @@ def _windows_delegate(
     (acompanhando log/status) e devolve o exit code real; o ``install.ps1``
     encerra os servidores MCP que estejam travando o ambiente do uv tool.
     """
-    folder, _wheel = _download_core(manifest, base)
-    installer_name = _safe_name(str(manifest.get("installer") or "install.ps1"))
-    installer = _download(installer_name, base, folder / installer_name)
-    expected_installer = str(manifest.get("installer_sha256") or "")
-    if expected_installer:
-        _verify(installer, expected_installer)
-    elif _is_url(base):
-        raise UpdateError("manifesto sem installer_sha256 para o instalador")
+    if rollback:
+        folder = Path(base)
+        installer_name = _safe_name(str(manifest.get("installer") or "install.ps1"))
+        installer = folder / installer_name
+        if not installer.is_file():
+            raise UpdateError(f"instalador da versão anterior ausente: {installer}")
+        expected_installer = str(manifest.get("installer_sha256") or "")
+        if expected_installer:
+            _verify(installer, expected_installer)
+        command = [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(installer),
+            "-Rollback",
+        ]
+        if not packs:
+            command.append("-NoPacks")
+    else:
+        folder, _wheel = _download_core(manifest, base)
+        installer_name = _safe_name(str(manifest.get("installer") or "install.ps1"))
+        installer = _download(installer_name, base, folder / installer_name)
+        expected_installer = str(manifest.get("installer_sha256") or "")
+        if expected_installer:
+            _verify(installer, expected_installer)
+        elif _is_url(base):
+            raise UpdateError("manifesto sem installer_sha256 para o instalador")
+        command = _delegate_command(
+            installer, folder, core=core, packs=packs, version=version_arg
+        )
     updates = paths.state_dir() / "updates"
     updates.mkdir(parents=True, exist_ok=True)
     version_name = _safe_component(str(manifest.get("version") or "latest"))
-    log = updates / f"update-{version_name}.log"
-    pid_file = updates / f"update-{version_name}.pid"
-    command = _delegate_command(
-        installer, folder, core=core, packs=packs, version=version_arg
-    )
+    prefix = "rollback" if rollback else "update"
+    log = updates / f"{prefix}-{version_name}.log"
+    pid_file = updates / f"{prefix}-{version_name}.pid"
 
     _warn_mcp_termination(_mcp_processes())
 
@@ -547,12 +590,31 @@ def _rollback(dry_run: bool = False) -> int:
             core=True,
             packs=True,
             version_arg=str(manifest.get("version")),
+            rollback=True,
         )
     _install_core(wheel, manifest)
     _install_packs(sorted(previous.glob("*.matepack")))
     cli = _cli()
-    subprocess.run([cli, "setup", "--agents", "auto", "--mcp", "off", "--force"])
-    subprocess.run([cli, "doctor"])
+    setup = subprocess.run(
+        [cli, "setup", "--agents", "auto", "--mcp", "off", "--force"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if setup.returncode != 0:
+        detail = (setup.stderr or setup.stdout or "").strip()[-800:]
+        raise UpdateError(f"setup falhou após rollback: {detail or setup.returncode}")
+    doctor = subprocess.run(
+        [cli, "doctor"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if doctor.returncode != 0:
+        detail = (doctor.stderr or doctor.stdout or "").strip()[-800:]
+        raise UpdateError(f"doctor falhou após rollback: {detail or doctor.returncode}")
     print(f"rollback para {manifest.get('version')} concluído")
     return 0
 

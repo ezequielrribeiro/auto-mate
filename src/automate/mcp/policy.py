@@ -109,7 +109,9 @@ BUILTIN = {
             "ask",
             "hooks status",
         ],
-        "destructive_when": ["--set"],
+        # --config aponta o mapper para outra config (outro repo_path/workspace):
+        # numa chamada read isso escaparia das raízes permitidas configuradas.
+        "destructive_when": ["--set", "--config"],
     },
     "/playwright": {
         "default": "write",

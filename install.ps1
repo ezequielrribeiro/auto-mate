@@ -208,16 +208,23 @@ function Save-Previous {
             $saved = $true
         }
     }
+    $installerSha = ""
+    if ($PSCommandPath -and (Test-Path -LiteralPath $PSCommandPath)) {
+        $savedInstaller = Join-Path $PreviousDir "install.ps1"
+        Copy-Item -LiteralPath $PSCommandPath -Destination $savedInstaller -Force
+        $installerSha = (Get-FileHash -LiteralPath $savedInstaller -Algorithm SHA256).Hash.ToLower()
+    }
     if ($saved) {
         $sha = (Get-FileHash -LiteralPath $wheel -Algorithm SHA256).Hash.ToLower()
         $previous = [ordered]@{
-            schema        = $Manifest.schema
-            version       = $VersionName
-            python        = $Manifest.python
-            installer     = $Manifest.installer
-            core          = [ordered]@{ wheel = (Split-Path -Leaf $wheel); sha256 = $sha }
-            packs_release = (Get-PacksSource $Manifest)
-            notes         = ""
+            schema            = $Manifest.schema
+            version           = $VersionName
+            python            = $Manifest.python
+            installer         = $Manifest.installer
+            installer_sha256  = $installerSha
+            core              = [ordered]@{ wheel = (Split-Path -Leaf $wheel); sha256 = $sha }
+            packs_release     = (Get-PacksSource $Manifest)
+            notes             = ""
         }
         $previous | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $PreviousDir "release.json") -Encoding UTF8
         Write-Host "    previous version saved in $PreviousDir"

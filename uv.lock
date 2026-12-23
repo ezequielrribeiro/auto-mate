@@ -34,31 +34,31 @@ wheels = [
 name = "automate"
 source = { editable = "." }
 dependencies = [
-    { name = "fastapi" },
     { name = "platformdirs" },
-    { name = "pydantic" },
     { name = "rich" },
     { name = "textual" },
-    { name = "uvicorn" },
     { name = "watchdog" },
 ]
 
 [package.optional-dependencies]
 dev = [
     { name = "build" },
+    { name = "fastapi" },
+    { name = "pydantic" },
     { name = "pytest" },
+    { name = "uvicorn" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "build", marker = "extra == 'dev'", specifier = ">=1.2" },
-    { name = "fastapi", specifier = "==0.116.1" },
+    { name = "fastapi", marker = "extra == 'dev'", specifier = "==0.116.1" },
     { name = "platformdirs", specifier = "==4.10.0" },
-    { name = "pydantic", specifier = "==2.13.5" },
+    { name = "pydantic", marker = "extra == 'dev'", specifier = "==2.13.5" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "rich", specifier = "==15.0.0" },
     { name = "textual", specifier = "==8.2.7" },
-    { name = "uvicorn", specifier = "==0.35.0" },
+    { name = "uvicorn", marker = "extra == 'dev'", specifier = "==0.35.0" },
     { name = "watchdog", specifier = "==6.0.0" },
 ]
 provides-extras = ["dev"]

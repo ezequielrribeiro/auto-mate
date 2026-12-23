@@ -144,7 +144,9 @@ def dev():
 - Ignore padrão: `.git`, `.venv`, `node_modules`, `__pycache__`, `dist`,
   `build`, `runs`, `*.pyc`, `.automate`.
 - `background=True` retorna um `WatchHandle` (`start/stop/status/join`).
-- Via CLI: `--watch` bloqueia; `--watch --watch-background` retorna.
+- Via CLI: `--watch` bloqueia; `--watch --watch-background` (ou só
+  `--watch-background`) inicia um processo separado, imprime PID e caminho do
+  log (`workspace/dev/watch/*.log`) e retorna; o watch continua após o CLI sair.
 - `--watch-pattern` sobrescreve os padrões; sem ele, usa `inputs` da task ou
   `**/*`.
 

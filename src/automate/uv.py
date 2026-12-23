@@ -7,7 +7,6 @@ Python, criar o venv de packs e instalar dependências. Não há fallback para
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
@@ -191,29 +190,6 @@ def mcp_command(mode: str = "lite") -> list[str]:
     return [sys.executable, "-m", "automate.mcp", f"--{mode}"]
 
 
-def tool_env_python() -> Path | None:
-    """Python do ambiente do uv tool (para diagnóstico)."""
-    try:
-        tool_dir_path = tool_dir()
-    except (OSError, UvError):
-        return None
-    for candidate in tool_dir_path.rglob("python.exe" if os.name == "nt" else "python"):
-        if candidate.is_file():
-            return candidate
-    return None
-
-
-def state_dir_for_cache() -> dict[str, str]:
-    """Variáveis para manter cache/Python do uv dentro do state dir."""
-    from automate import paths
-
-    runtime = paths.runtime_dir()
-    return {
-        "UV_CACHE_DIR": str(runtime / "uv-cache"),
-        "UV_PYTHON_INSTALL_DIR": str(runtime / "python"),
-    }
-
-
 def doctor_info() -> dict:
     info = {
         "available": available(),
@@ -238,32 +214,6 @@ def doctor_info() -> dict:
     return info
 
 
-def release_manifest_path() -> Path:
-    from automate import paths
-
-    return paths.state_dir() / "updates" / "release.json"
-
-
-def read_manifest(path: str | Path) -> dict:
-    target = Path(path)
-    try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise UvError(f"manifesto inválido ({target}): {exc}") from exc
-    if not isinstance(data, dict) or not data.get("version"):
-        raise UvError(f"manifesto sem 'version': {target}")
-    return data
-
-
-def save_manifest(path: str | Path, data: dict) -> None:
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(
-        json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
-
-
 __all__ = [
     "UvError",
     "available",
@@ -275,14 +225,9 @@ __all__ = [
     "pip_install",
     "pip_uninstall",
     "python_install",
-    "read_manifest",
-    "release_manifest_path",
     "run",
-    "save_manifest",
-    "state_dir_for_cache",
     "tool_bin_dir",
     "tool_dir",
-    "tool_env_python",
     "tool_install",
     "venv",
     "version",
