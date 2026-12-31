@@ -17,7 +17,7 @@ por você no terminal quanto por agentes de IA — com política de permissões.
 Este repositório entrega o núcleo; os packs oficiais ficam em
 [`auto-mate-packs`](https://github.com/ezequielrribeiro/auto-mate-packs).
 
-<!-- TODO(portfólio): GIF/screenshot da TUI aqui -->
+![TUI do Auto-Mate listando os packs instalados](docs/assets/auto-mate.png)
 
 ## Destaques
 
