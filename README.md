@@ -1,25 +1,89 @@
 # Auto-Mate
 
-CLI extensível para Windows com TUI (Textual), task runner, MCP opcional e packs de
-domínio. O nome brinca com **chimarrão** (erva-mate) e **automate**.
+[![CI](https://github.com/ezequielrribeiro/auto-mate/actions/workflows/ci.yml/badge.svg)](https://github.com/ezequielrribeiro/auto-mate/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6)
+[![Licença MIT](https://img.shields.io/badge/licença-MIT-green)](LICENSE)
+
+**CLI extensível para Windows que reúne suas automações num lugar só** — interface
+TUI (Textual), task runner, servidor MCP opcional e *packs* de domínio instaláveis.
+O nome brinca com **chimarrão** (erva-mate) e **automate**.
+
+A ideia: em vez de dezenas de scripts soltos, um núcleo pequeno e estável que
+descobre comandos a partir de packs versionados (Docker, RAG, notas, desktop,
+mapper de código…), executa com timeout/cancelamento e pode ser dirigido tanto
+por você no terminal quanto por agentes de IA — com política de permissões.
 
 Este repositório entrega o núcleo; os packs oficiais ficam em
 [`auto-mate-packs`](https://github.com/ezequielrribeiro/auto-mate-packs).
 
-## Requisitos
+<!-- TODO(portfólio): GIF/screenshot da TUI aqui -->
 
-| Item | Detalhe |
-|---|---|
-| Windows | 10/11; o instalador exige PowerShell 5.1+ |
-| Internet | baixa `uv`, Python e os artefatos do release |
-| `uv` e Python 3.12 | provisionados pelo instalador, não precisam existir antes |
-| Docker, MySQL, Selenium | dependências de packs, nunca do núcleo |
+## Destaques
+
+- **TUI + comando avulso** — `auto-mate` abre a interface; `auto-mate /pack list`
+  executa direto, sem abrir a TUI (bom para scripts e agentes).
+- **Packs versionados** — formato `.matepack`, contrato de API (`api = ">=3,<4"`),
+  instalação/atualização com **rollback automático** se algo falhar.
+- **Integração com agentes** — skill para agentes de código e servidor MCP
+  opcional (`off`/`lite`/`full`), com comandos destrutivos classificados e
+  bloqueados por política (`allow_write` / `allow_destructive`).
+- **Distribuição pensada** — instalador PowerShell de uma linha que provisiona
+  `uv` + Python, confere SHA-256 dos artefatos, guarda a versão anterior e
+  suporta `--rollback`; `doctor` diagnostica a instalação.
+- **CI de verdade** — testes em Windows com matriz de versões do Python, build
+  de sdist/wheel e *smoke test* do wheel instalado.
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+    U[Usuário] --> TUI[TUI Textual]
+    U --> CLI[Comando avulso]
+    A[Agente de IA] --> SKILL[Skill / wrapper]
+    A --> MCP[Servidor MCP]
+    TUI --> REG[Registry + parser]
+    CLI --> REG
+    SKILL --> REG
+    MCP --> POL[Política de permissões]
+    POL --> REG
+    REG --> EX[Executor / task runner<br/>timeout · cancelamento]
+    EX --> PACKS[Packs instalados<br/>/docker · /rag · /brain · /mapper …]
+    PACKS --> STATE[(state_dir<br/>config · workspace · updates)]
+    UPD[Update via release<br/>HTTPS + SHA-256] --> STATE
+```
+
+O núcleo não conhece os domínios: ele lê `ui`/`mcp` da configuração, descobre os
+comandos que os packs registram e executa. Dependências pesadas (Docker, MySQL,
+Selenium) são sempre dos packs, nunca do núcleo.
+
+## Decisões de engenharia
+
+- **Núcleo e packs em repositórios separados**, com release e versionamento
+  próprios — o núcleo muda pouco; os packs evoluem rápido sem quebrar a CLI.
+- **Sem venv por pack**: pack com dependências declara `runtime = "uv"` e elas
+  são instaladas no interpretador do CLI; se a instalação falhar, o pack
+  anterior é restaurado.
+- **MCP é opcional e nasce desligado**; a integração padrão com agentes é
+  CLI + skill. Comandos são classificados (leitura/escrita/destrutivo) e a
+  política decide o que o agente pode executar.
+- **Update só via HTTPS com SHA-256 conferido** (wheel, `.matepack` e o próprio
+  instalador), com a versão anterior guardada para rollback.
+- **Windows-first de propósito**: é onde o fluxo roda; o CI testa em
+  `windows-latest` em vez de fingir portabilidade.
 
 ## Instalação
 
+Requisitos: Windows 10/11 com PowerShell 5.1+ e internet (o instalador baixa
+`uv`, Python 3.12 e os artefatos do release — nada precisa existir antes).
+
 ```powershell
 irm https://github.com/ezequielrribeiro/auto-mate/releases/latest/download/install.ps1 | iex
+auto-mate doctor   # confere a instalação
+auto-mate          # abre a TUI
 ```
+
+Opções do instalador:
 
 | Opção | Efeito |
 |---|---|
@@ -35,19 +99,7 @@ irm https://github.com/ezequielrribeiro/auto-mate/releases/latest/download/insta
 | `-DryRun` | mostra o que faria, sem alterar nada |
 | `-StatusFile <arquivo>` | status final (padrão `updates/last-status.json`) |
 
-O instalador executa, nesta ordem: `uv` → Python 3.12 → wheel do release →
-`uv tool install` → PATH → `release.json` de `auto-mate-packs` → cada `.matepack` com
-`/pack install` → `auto-mate migrate` → `auto-mate setup` → `auto-mate doctor`.
-
-### Conferir a instalação
-
-```powershell
-auto-mate --version
-auto-mate doctor
-auto-mate /help
-```
-
-### Instalação local
+Instalação local, a partir do checkout:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
@@ -64,15 +116,8 @@ auto-mate --list-skins   # skins disponíveis
 ```
 
 Skins são JSONs carregados de `automate/skins` (embutidas), de `<state_dir>/skins` e de
-cada diretório de `--skin-dir`/`AUTOMATE_SKINS`:
-
-```powershell
-auto-mate --skin crivonansky
-auto-mate --skin-dir .\skins --skin minha-skin
-```
-
-Sem `--skin`, a precedência é `--skin` → `AUTOMATE_SKIN` → `ui.skin` do
-`automate.json`/overlay → `auto-mate`.
+cada diretório de `--skin-dir`/`AUTOMATE_SKINS`. Sem `--skin`, a precedência é
+`--skin` → `AUTOMATE_SKIN` → `ui.skin` do `automate.json`/overlay → `auto-mate`.
 
 ### Atalhos da TUI
 
@@ -107,48 +152,6 @@ Sem `--skin`, a precedência é `--skin` → `AUTOMATE_SKIN` → `ui.skin` do
 
 Comandos `/...` vêm dos packs; sem o pack instalado, o `/help` simplesmente não os lista.
 
-## Configuração
-
-`state_dir()` é `%LOCALAPPDATA%\automate`, ou `AUTOMATE_HOME` quando definida.
-
-| Caminho | Conteúdo |
-|---|---|
-| `automate.json` | config base |
-| `automate.local.json` | overlay da máquina |
-| `packs/<nome>` | packs instalados |
-| `workspace/<pack>/` | dados de cada pack (runs, knowledge, índices) |
-| `skins/` | skins do usuário |
-| `updates/` | manifestos, artefatos baixados, logs, PID e versão anterior |
-| `agents.json` | skill instalada por agente |
-
-A base vem de `AUTOMATE_CONFIG` ou `<state_dir>/automate.json`; o overlay local é
-aplicado por cima com merge profundo. `auto-mate migrate` cria a base copiando
-`automate.example.json`. Mínimo útil:
-
-```json
-{
-  "version": 1,
-  "ui": { "skin": "auto-mate" },
-  "docker": { "environments": {} },
-  "rag": { "default": "" }
-}
-```
-
-O núcleo lê `ui` e `mcp`; `docker`, `rag`, `brain`, `mapper` e as demais seções são
-lidas pelos packs — cada README de pack documenta as suas.
-
-| Variável | Efeito |
-|---|---|
-| `AUTOMATE_HOME` | troca o `state_dir()` |
-| `AUTOMATE_CONFIG` | aponta a config base |
-| `AUTOMATE_SKIN` | skin padrão da TUI |
-| `AUTOMATE_SKINS` | diretórios extras de skins (`;`) |
-| `AUTOMATE_PACKS_RELEASE` | manifesto alternativo do release de packs |
-| `AUTOMATE_NO_CLIPBOARD` | desliga o clipboard (usado pela skill) |
-| `AUTOMATE_ALLOW_WRITE` / `AUTOMATE_ALLOW_DESTRUCTIVE` | sobrescrevem `mcp.allow_write`/`allow_destructive` no processo do MCP |
-| `AUTOMATE_CWD`, `AUTOMATE_TIMEOUT`, `AUTOMATE_MAX_CHARS`, `AUTOMATE_MCP_DEBUG`, `AUTOMATE_MCP_MODE` | ajustes do servidor MCP nativo |
-| `AUTOMATE_API_TOKEN` | token Bearer do `api_server.py` (shim de dev); obrigatório fora do loopback |
-
 ## Packs
 
 ```text
@@ -159,28 +162,44 @@ auto-mate /pack doctor
 auto-mate /pack remove --name <comando> [--purge]
 ```
 
-Um pack declara `api = ">=3,<4"`; com dependências próprias, declara `runtime = "uv"` e
-elas são instaladas no interpretador do CLI (`uv pip install --python <CLI>`) — não há
-venv por pack. Se a instalação ou atualização falhar, o pack anterior é restaurado
-(backup no store ou reinstalação da origem do entrypoint). Packs oficiais e seus comandos:
+Packs oficiais e seus comandos:
 [`auto-mate-packs`](https://github.com/ezequielrribeiro/auto-mate-packs).
+
+## Configuração
+
+`state_dir()` é `%LOCALAPPDATA%\automate`, ou `AUTOMATE_HOME` quando definida.
+
+| Caminho | Conteúdo |
+|---|---|
+| `automate.json` | config base |
+| `automate.local.json` | overlay da máquina (merge profundo sobre a base) |
+| `packs/<nome>` | packs instalados |
+| `workspace/<pack>/` | dados de cada pack (runs, knowledge, índices) |
+| `skins/` | skins do usuário |
+| `updates/` | manifestos, artefatos baixados, logs, PID e versão anterior |
+| `agents.json` | skill instalada por agente |
+
+`auto-mate migrate` cria a base copiando `automate.example.json`. O núcleo lê
+`ui` e `mcp`; as demais seções (`docker`, `rag`, `brain`, `mapper`…) são lidas
+pelos packs — cada README de pack documenta as suas.
+
+Variáveis de ambiente principais: `AUTOMATE_HOME`, `AUTOMATE_CONFIG`,
+`AUTOMATE_SKIN`, `AUTOMATE_SKINS`, `AUTOMATE_PACKS_RELEASE`,
+`AUTOMATE_NO_CLIPBOARD`, `AUTOMATE_ALLOW_WRITE` / `AUTOMATE_ALLOW_DESTRUCTIVE`
+(sobrescrevem a política do MCP no processo).
 
 ## Atualização
 
 ```powershell
 auto-mate update --check
-auto-mate update --core
-auto-mate update --packs
-auto-mate update --all
+auto-mate update --all        # núcleo + packs
 auto-mate update --rollback
 ```
 
-`--core` troca só o núcleo, `--packs` reinstala só os packs e `--all` faz os dois. No
-Windows, `--core` e `--all` rodam o instalador em segundo plano (o `auto-mate.exe` em uso
-não pode ser substituído) e registram PID, log e `updates/last-status.json`; `--packs`
-roda no próprio processo. O `update` só aceita URLs HTTPS e exige `sha256` para wheel e
-`.matepack`; o instalador PowerShell só roda após conferir o `installer_sha256` do
-manifesto. Detalhes e troubleshooting em [`docs/instalacao.md`](docs/instalacao.md).
+No Windows, atualizar o núcleo roda o instalador em segundo plano (o
+`auto-mate.exe` em uso não pode ser substituído) e registra PID, log e
+`updates/last-status.json`. Detalhes e troubleshooting em
+[`docs/instalacao.md`](docs/instalacao.md).
 
 ## Integração com agentes
 
@@ -192,8 +211,6 @@ auto-mate skill list
 auto-mate mcp config --agent opencode --mode lite
 ```
 
-A skill chama o wrapper `scripts/mate.py`, que roda com `AUTOMATE_NO_CLIPBOARD=1`.
-
 ## Desenvolvimento
 
 ```powershell
@@ -203,12 +220,8 @@ uv run python -m build
 uv run python scripts/release.py --clean
 ```
 
-Para desenvolver packs, clone os dois repositórios lado a lado:
-
-```text
-C:\projetos\auto-mate
-C:\projetos\auto-mate-packs
-```
+Para desenvolver packs, clone os dois repositórios lado a lado
+(`auto-mate` e `auto-mate-packs`).
 
 ```text
 src/automate/
@@ -220,6 +233,14 @@ src/automate/
   integration/ # agentes e skills
   matepack.py  # formato .matepack
 ```
+
+## Limitações atuais
+
+- Windows 10/11 apenas (instalador, TUI e packs assumem o ambiente).
+- Sem venv por pack: dependências de packs dividem o interpretador do CLI —
+  simples e rápido, mas exige disciplina de versões entre packs.
+- A API REST (`api_server.py`) é um shim de desenvolvimento, não uma interface
+  pública suportada.
 
 ## Licença
 
